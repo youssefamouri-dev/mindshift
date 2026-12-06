@@ -1,5 +1,5 @@
 export type ReasoningEffort = "low" | "medium" | "high";
-export type ComparisonMode = "live" | "mock";
+export type ComparisonMode = "live" | "replay" | "mock";
 
 export type PreparedPromptId = "deduplication" | "interval-coverage";
 export type ComparisonAttemptName = "recommended" | "baseline";
@@ -12,7 +12,7 @@ export interface VerdictUpdate {
 }
 
 export type ComparisonRequest =
-  | { mode: "mock"; promptId?: "deduplication"; prompt?: never }
+  | { mode: "replay" | "mock"; promptId?: PreparedPromptId; prompt?: never }
   | { mode: "live"; promptId?: PreparedPromptId; prompt?: never }
   | { mode: "live"; promptId?: never; prompt: string };
 
@@ -48,7 +48,10 @@ export type ComparisonSave =
   | { runId: null; saveError: string };
 
 export type LiveComparison = ComparisonDetails & { mode: "live" };
+export type MockComparison = ComparisonDetails & { mode: "mock"; status: "completed" };
+export type ReplayComparison = ComparisonDetails & { mode: "replay"; status: "completed"; capturedAt: string };
 
 export type ComparisonResult =
-  | (ComparisonDetails & { mode: "mock" })
+  | MockComparison
+  | ReplayComparison
   | (LiveComparison & ComparisonSave);

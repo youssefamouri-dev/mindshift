@@ -1,0 +1,36 @@
+{
+  "deduplication": {
+    "status": "completed",
+    "capturedAt": "2026-12-06T10:15:00.000Z",
+    "model": "rehearsal-test-model",
+    "prompt": "Implement and export `uniqueInOrder(ids: string[]): string[]` in TypeScript. Return the distinct IDs in first-seen order and treat IDs as case-sensitive. Leave the input array unchanged. Return only the TypeScript source with no dependencies, Markdown fences, or explanation.",
+    "recommendation": {
+      "effort": "low",
+      "rationale": "Recorded rehearsal rationale."
+    },
+    "attempts": [
+      {
+        "effort": "low",
+        "status": "completed",
+        "answer": "export const uniqueInOrder = (ids: string[]) => [...new Set(ids)];",
+        "error": null,
+        "elapsedMs": 740,
+        "inputTokens": 102,
+        "outputTokens": 44,
+        "reasoningTokens": 0,
+        "verdict": "pass"
+      },
+      {
+        "effort": "high",
+        "status": "completed",
+        "answer": "export const uniqueInOrder = (ids: string[]) => ids;",
+        "error": null,
+        "elapsedMs": 1900,
+        "inputTokens": 102,
+        "outputTokens": 90,
+        "reasoningTokens": null,
+        "verdict": "fail"
+      }
+    ]
+  }
+}

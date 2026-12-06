@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { cp, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 
 const require = createRequire(import.meta.url);
+const captures = require("./fixtures/prepared-replay.json");
 const prompt = "Implement and export `uniqueInOrder(ids: string[]): string[]` in TypeScript. Return the distinct IDs in first-seen order and treat IDs as case-sensitive. Leave the input array unchanged. Return only the TypeScript source with no dependencies, Markdown fences, or explanation.";
 const intervalPrompt = "Implement and export `totalCoveredMinutes(intervals: ReadonlyArray<readonly [number, number]>): number` in TypeScript. Each pair is a half-open interval [start, end) with integer endpoints and start ≤ end. Intervals may be unsorted, disjoint, overlapping, nested, duplicated, touching, or zero-length. Endpoints may be negative. Return the total number of minutes covered by the union, counting each covered minute once. Leave the input array and its pairs unchanged. Return only the TypeScript source with no dependencies, Markdown fences, or explanation.";
 const model = "controlled-model";
@@ -75,6 +76,15 @@ before(async () => {
   await Promise.all(["app", "lib", "next.config.ts", "package.json", "tsconfig.json"].map(
     (path) => cp(path, join(testRoot, path), { recursive: true }),
   ));
+  await writeFile(join(testRoot, "lib/server/prepared-replay.json"), JSON.stringify({
+    ...captures,
+    "interval-coverage": {
+      ...captures.deduplication,
+      prompt: intervalPrompt,
+      recommendation: { effort: "medium", rationale: "Recorded interval-coverage rationale." },
+      attempts: [{ ...captures.deduplication.attempts[0], effort: "medium" }],
+    },
+  }));
   const providerPort = await listen(provider);
   const supabasePort = await listen(supabase);
   const portReservation = createServer();
@@ -347,6 +357,38 @@ test("Mock mode returns labeled sample answers with unavailable measurements", a
   assert.equal(calls.length, previousCallCount);
   assert.equal(writes.length, previousWriteCount);
   assert.equal("runId" in result, false);
+});
+
+test("Replay falls back to an illustrative interval-coverage pair when the capture is incomplete", async () => {
+  const previousCallCount = calls.length;
+  const previousWriteCount = writes.length;
+  const response = await compare("replay", { promptId: "interval-coverage" });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.mode, "mock");
+  assert.equal(result.prompt, intervalPrompt);
+  assert.deepEqual(result.attempts.map(({ effort }) => effort), ["medium", "high"]);
+  for (const attempt of result.attempts) {
+    assert.match(attempt.answer, /^export function totalCoveredMinutes/);
+    assert.equal(attempt.verdict, "pending");
+    for (const metric of ["elapsedMs", "inputTokens", "outputTokens", "reasoningTokens"]) {
+      assert.equal(attempt[metric], null);
+    }
+  }
+  assert.equal("capturedAt" in result, false);
+  assert.equal("runId" in result, false);
+  assert.equal(calls.length, previousCallCount);
+  assert.equal(writes.length, previousWriteCount);
+});
+
+test("Replay returns the original capture without contacting the provider or saving a run", async () => {
+  const previousCallCount = calls.length;
+  const previousWriteCount = writes.length;
+  const response = await compare("replay", { promptId: "deduplication" });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ...captures.deduplication, mode: "replay" });
+  assert.equal(calls.length, previousCallCount);
+  assert.equal(writes.length, previousWriteCount);
 });
 
 test("a partial failure preserves the available answers and a retry runs a new pair", async () => {

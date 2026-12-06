@@ -1,4 +1,4 @@
-import type { ComparisonAttempt, ComparisonResult, PreparedPromptId, ReasoningEffort, Recommendation } from "./comparison";
+import type { ComparisonAttempt, MockComparison, PreparedPromptId, ReasoningEffort, Recommendation } from "./comparison";
 
 export const defaultComparisonModel = "gpt-6.2-sol";
 
@@ -84,7 +84,7 @@ function mockAttempt(effort: ReasoningEffort, answer: string): ComparisonAttempt
 
 const recommendation = recommendEffort(deduplicationPrompt);
 
-export const sampleComparison: ComparisonResult = {
+export const sampleComparison: MockComparison = {
   mode: "mock",
   status: "completed",
   model: defaultComparisonModel,
@@ -106,3 +106,50 @@ export const sampleComparison: ComparisonResult = {
 }`),
   ],
 };
+
+const intervalRecommendation = recommendEffort(intervalCoveragePrompt);
+
+const intervalSample: MockComparison = {
+  mode: "mock",
+  status: "completed",
+  model: defaultComparisonModel,
+  prompt: intervalCoveragePrompt,
+  recommendation: intervalRecommendation,
+  attempts: [
+    mockAttempt(intervalRecommendation.effort, `export function totalCoveredMinutes(
+  intervals: ReadonlyArray<readonly [number, number]>,
+): number {
+  const sorted = [...intervals].sort(([a], [b]) => a - b);
+  let total = 0;
+  let coveredUntil = -Infinity;
+  for (const [start, end] of sorted) {
+    total += Math.max(0, end - Math.max(start, coveredUntil));
+    coveredUntil = Math.max(coveredUntil, end);
+  }
+  return total;
+}`),
+    mockAttempt("high", `export function totalCoveredMinutes(
+  intervals: ReadonlyArray<readonly [number, number]>,
+): number {
+  const boundaries = intervals.flatMap(([start, end]) => [
+    { minute: start, change: 1 },
+    { minute: end, change: -1 },
+  ]);
+  boundaries.sort((a, b) => a.minute - b.minute);
+  let total = 0;
+  let active = 0;
+  let previous = boundaries[0]?.minute ?? 0;
+  for (const { minute, change } of boundaries) {
+    if (active > 0) total += minute - previous;
+    active += change;
+    previous = minute;
+  }
+  return total;
+}`),
+  ],
+};
+
+export const mockComparisons = {
+  deduplication: sampleComparison,
+  "interval-coverage": intervalSample,
+} satisfies Record<PreparedPromptId, MockComparison>;

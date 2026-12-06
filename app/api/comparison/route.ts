@@ -1,6 +1,10 @@
-import type { ComparisonAttempt, ComparisonResult, LiveComparison, ReasoningEffort } from "@/lib/comparison";
-import { defaultComparisonModel, preparedPrompts, recommendEffort, sampleComparison } from "@/lib/prepared-comparison";
+import type { ComparisonAttempt, ComparisonResult, LiveComparison, PreparedPromptId, ReasoningEffort } from "@/lib/comparison";
+import { defaultComparisonModel, mockComparisons, preparedPrompts, recommendEffort } from "@/lib/prepared-comparison";
 import { saveComparison, saveVerdict } from "@/lib/server/comparison-runs";
+import { readPreparedReplay } from "@/lib/server/prepared-replay.mjs";
+import captures from "@/lib/server/prepared-replay.json";
+
+const preparedCaptures: Partial<Record<PreparedPromptId, unknown>> = captures;
 
 interface OpenAIResponse {
   status?: string;
@@ -79,8 +83,11 @@ async function runAttempt(
 
 export async function POST(request: Request) {
   const input: unknown = await request.json().catch(() => null);
-  if (!input || typeof input !== "object" || !("mode" in input) || (input.mode !== "live" && input.mode !== "mock")) {
-    return Response.json({ error: 'Provide mode "live" or "mock".' }, { status: 400 });
+  if (
+    !input || typeof input !== "object" || !("mode" in input) ||
+    (input.mode !== "live" && input.mode !== "replay" && input.mode !== "mock")
+  ) {
+    return Response.json({ error: 'Provide mode "live", "replay", or "mock".' }, { status: 400 });
   }
   const { mode } = input;
   const customPrompt = "prompt" in input ? input.prompt : undefined;
@@ -93,11 +100,15 @@ export async function POST(request: Request) {
     return Response.json({ error: "Provide one prepared prompt ID or non-blank custom prompt text." }, { status: 400 });
   }
 
-  if (mode === "mock") {
-    if (customPrompt !== undefined || promptId === "interval-coverage") {
-      return Response.json({ error: "Mock mode is available for the deduplication prompt." }, { status: 400 });
+  const preparedId = promptId ?? "deduplication";
+  const preparedPrompt = preparedPrompts[preparedId];
+  if (mode !== "live") {
+    if (customPrompt !== undefined) {
+      return Response.json({ error: "Replay and Mock require a prepared prompt." }, { status: 400 });
     }
-    return Response.json(sampleComparison);
+    const mock = mockComparisons[preparedId];
+    const replay = mode === "replay" ? readPreparedReplay(preparedPrompt, preparedCaptures[preparedId]) : null;
+    return Response.json(replay ?? mock);
   }
 
   const apiKey = process.env.OPENAI_API_KEY?.trim();
@@ -107,8 +118,7 @@ export async function POST(request: Request) {
   const baseUrl = process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1";
   const endpoint = `${baseUrl.replace(/\/$/, "")}/responses`;
   const createdAt = new Date().toISOString();
-  const preparedId = promptId ?? "deduplication";
-  const prompt = customPrompt ?? preparedPrompts[preparedId];
+  const prompt = customPrompt ?? preparedPrompt;
   const recommendation = recommendEffort(prompt);
   const recommended = await runAttempt(apiKey, endpoint, model, prompt, recommendation.effort);
   const baseline = await runAttempt(apiKey, endpoint, model, prompt, "high");

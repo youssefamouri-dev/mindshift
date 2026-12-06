@@ -37,7 +37,11 @@ Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/bui
 
 ## ThinkWise comparison API
 
-Send `POST /api/comparison` with JSON `{"mode":"mock"}` for the prepared low-versus-high deduplication example. The frontend can also import `sampleComparison` from `lib/prepared-comparison.ts` and the request and result types from `lib/comparison.ts`.
+Send `POST /api/comparison` with a `mode` and a `promptId` of `deduplication` or `interval-coverage`. Omit `promptId` to use deduplication. The frontend can import the request and result types from `lib/comparison.ts`.
+
+Use `{"mode":"replay","promptId":"interval-coverage"}` to load a local rehearsal capture. If a complete capture is unavailable, the response has `mode: "mock"` and illustrative answers with `null` latency and usage. Requesting `mode: "mock"` returns the illustrative pair directly. Both modes work offline and are excluded from Supabase evaluation data.
+
+Add reviewed rehearsal pairs to [the local capture file](lib/server/prepared-replay.json), keyed by prepared prompt ID. Preserve the exact prompt, original model, original ISO capture time as `capturedAt`, recommendation, and both completed attempts with their measured latency and pass or fail verdicts. Use `null` for token counts the provider omitted. The [test fixture](tests/fixtures/prepared-replay.json) shows the format using synthetic data.
 
 For `{"mode":"live"}`, set the server-only `OPENAI_API_KEY` in `.env.local`. `OPENAI_MODEL` can override `gpt-6.2-sol`. The route sends the selected prompt twice, sequentially, with a 4,096-token output budget per attempt. The recommendation is the first attempt and fixed high is the second. Missing measurements appear as `null`. Output token counts include reasoning tokens when OpenAI reports them. Each attempt starts with a `pending` verdict.
 
@@ -50,7 +54,7 @@ SUPABASE_URL=https://your-project-ref.supabase.co
 SUPABASE_SECRET_KEY=sb_secret_...
 ```
 
-Every Live comparison, including a partial result, attempts a save. The response includes `runId` and `saveError`. On success, `saveError` is `null`. If Supabase does not confirm the save, `runId` is `null` and `saveError` contains a message to show alongside the answers. Replay and Mock use local sample data.
+Every Live comparison, including a partial result, attempts a save. The response includes `runId` and `saveError`. On success, `saveError` is `null`. If Supabase does not confirm the save, `runId` is `null` and `saveError` contains a message to show alongside the answers.
 
 To record a verdict, send `PATCH /api/comparison` with JSON such as `{"runId":"<saved run UUID>","attempt":"recommended","verdict":"pass"}`. The endpoint accepts `recommended` or `baseline` and `pass` or `fail`. It returns the saved change on success. Use the returned error message if the update fails, and keep the previous verdict visible.
 
