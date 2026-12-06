@@ -166,6 +166,15 @@ export function getReplay(prompt: PreparedPrompt): ComparisonResult {
 
 // ── public API ────────────────────────────────────────────────────────────────
 
+// Swap for a real Supabase call when the backend is ready.
+export async function saveRun(
+  _result: ComparisonResult,
+  { simulateSaveFailure = false }: { simulateSaveFailure?: boolean } = {}
+): Promise<{ ok: boolean }> {
+  if (simulateSaveFailure) return { ok: false };
+  return { ok: true };
+}
+
 // Swap this implementation for a real server action / fetch when the backend is ready.
 export async function runComparison(
   promptText: string,

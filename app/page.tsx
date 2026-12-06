@@ -8,6 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
   runComparison,
+  saveRun,
   getReplay,
   DEDUP_PROMPT,
   DEDUP_CRITERIA,
@@ -200,8 +201,10 @@ export default function Home() {
   const [tab, setTab] = useState<PromptTab>("dedup");
   const [customText, setCustomText] = useState("");
   const [simulateFailure, setSimulateFailure] = useState(false);
+  const [simulateSaveFailure, setSimulateSaveFailure] = useState(false);
   const [result, setResult] = useState<ComparisonResult | null>(null);
   const [running, setRunning] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<"saved" | "failed" | null>(null);
   const [lowVerdict, setLowVerdict] = useState<Verdict>("pending");
   const [highVerdict, setHighVerdict] = useState<Verdict>("pending");
 
@@ -218,11 +221,16 @@ export default function Home() {
     if (!prompt) return;
     setRunning(true);
     setResult(null);
+    setSaveStatus(null);
     setLowVerdict("pending");
     setHighVerdict("pending");
     try {
       const r = await runComparison(prompt, { simulateFailure });
       setResult(r);
+      if (r.mode === "live") {
+        const { ok } = await saveRun(r, { simulateSaveFailure });
+        setSaveStatus(ok ? "saved" : "failed");
+      }
     } finally {
       setRunning(false);
     }
@@ -231,6 +239,7 @@ export default function Home() {
   function handleTabChange(value: string) {
     setTab(value as PromptTab);
     setResult(null);
+    setSaveStatus(null);
     setLowVerdict("pending");
     setHighVerdict("pending");
   }
@@ -309,6 +318,15 @@ export default function Home() {
                   />
                   Simulate high-effort failure (mock testing)
                 </label>
+                <label className="flex items-center gap-2 text-xs text-zinc-400 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={simulateSaveFailure}
+                    onChange={(e) => setSimulateSaveFailure(e.target.checked)}
+                    className="rounded border-zinc-300"
+                  />
+                  Simulate save failure (mock testing)
+                </label>
               </TabsContent>
             </Tabs>
 
@@ -359,6 +377,17 @@ export default function Home() {
               </span>
               <span className="text-xs text-zinc-400 font-mono">{result.model}</span>
             </div>
+
+            {saveStatus === "saved" && (
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+                Prompt and answers saved to Supabase.
+              </div>
+            )}
+            {saveStatus === "failed" && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                <span className="font-semibold">Run not saved.</span> The comparison is shown below but was not persisted.
+              </div>
+            )}
 
             <Card>
               <CardHeader className="pb-2">
