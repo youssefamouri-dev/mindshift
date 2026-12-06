@@ -1,5 +1,5 @@
 import type { ComparisonAttempt, ComparisonResult, ReasoningEffort } from "@/lib/comparison";
-import { deduplicationPrompt, defaultComparisonModel, recommendEffort, sampleComparison } from "@/lib/prepared-comparison";
+import { defaultComparisonModel, preparedPrompts, recommendEffort, sampleComparison } from "@/lib/prepared-comparison";
 
 interface OpenAIResponse {
   status?: string;
@@ -78,11 +78,25 @@ async function runAttempt(
 
 export async function POST(request: Request) {
   const input: unknown = await request.json().catch(() => null);
-  const mode = input && typeof input === "object" && "mode" in input ? input.mode : null;
-
-  if (mode === "mock") return Response.json(sampleComparison);
-  if (mode !== "live") {
+  if (!input || typeof input !== "object" || !("mode" in input) || (input.mode !== "live" && input.mode !== "mock")) {
     return Response.json({ error: 'Provide mode "live" or "mock".' }, { status: 400 });
+  }
+  const { mode } = input;
+  const customPrompt = "prompt" in input ? input.prompt : undefined;
+  const promptId = "promptId" in input ? input.promptId : undefined;
+  if (
+    (customPrompt !== undefined && (typeof customPrompt !== "string" || !customPrompt.trim())) ||
+    (promptId !== undefined && promptId !== "deduplication" && promptId !== "interval-coverage") ||
+    (promptId !== undefined && customPrompt !== undefined)
+  ) {
+    return Response.json({ error: "Provide one prepared prompt ID or non-blank custom prompt text." }, { status: 400 });
+  }
+
+  if (mode === "mock") {
+    if (customPrompt !== undefined || promptId === "interval-coverage") {
+      return Response.json({ error: "Mock mode is available for the deduplication prompt." }, { status: 400 });
+    }
+    return Response.json(sampleComparison);
   }
 
   const apiKey = process.env.OPENAI_API_KEY?.trim();
@@ -91,13 +105,14 @@ export async function POST(request: Request) {
   const model = process.env.OPENAI_MODEL?.trim() || defaultComparisonModel;
   const baseUrl = process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1";
   const endpoint = `${baseUrl.replace(/\/$/, "")}/responses`;
-  const prompt = deduplicationPrompt;
+  const prompt = customPrompt ?? preparedPrompts[promptId ?? "deduplication"];
   const recommendation = recommendEffort(prompt);
   const recommended = await runAttempt(apiKey, endpoint, model, prompt, recommendation.effort);
   const baseline = await runAttempt(apiKey, endpoint, model, prompt, "high");
 
   return Response.json({
     mode,
+    status: recommended.status === "completed" && baseline.status === "completed" ? "completed" : "inconclusive",
     model,
     prompt,
     recommendation,

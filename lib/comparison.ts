@@ -1,9 +1,12 @@
 export type ReasoningEffort = "low" | "medium" | "high";
 export type ComparisonMode = "live" | "mock";
 
-export interface ComparisonRequest {
-  mode: ComparisonMode;
-}
+export type PreparedPromptId = "deduplication" | "interval-coverage";
+
+export type ComparisonRequest =
+  | { mode: "mock"; promptId?: "deduplication"; prompt?: never }
+  | { mode: "live"; promptId?: PreparedPromptId; prompt?: never }
+  | { mode: "live"; promptId?: never; prompt: string };
 
 export interface Recommendation {
   effort: ReasoningEffort;
@@ -26,6 +29,7 @@ export type ComparisonAttempt = AttemptMetrics & (
 
 export interface ComparisonResult {
   mode: ComparisonMode;
+  status: "completed" | "inconclusive";
   model: string;
   prompt: string;
   recommendation: Recommendation;

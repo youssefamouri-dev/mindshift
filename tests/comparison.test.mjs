@@ -9,6 +9,7 @@ import { after, before, test } from "node:test";
 
 const require = createRequire(import.meta.url);
 const prompt = "Implement and export `uniqueInOrder(ids: string[]): string[]` in TypeScript. Return the distinct IDs in first-seen order and treat IDs as case-sensitive. Leave the input array unchanged. Return only the TypeScript source with no dependencies, Markdown fences, or explanation.";
+const intervalPrompt = "Implement and export `totalCoveredMinutes(intervals: ReadonlyArray<readonly [number, number]>): number` in TypeScript. Each pair is a half-open interval [start, end) with integer endpoints and start ≤ end. Intervals may be unsorted, disjoint, overlapping, nested, duplicated, touching, or zero-length. Endpoints may be negative. Return the total number of minutes covered by the union, counting each covered minute once. Leave the input array and its pairs unchanged. Return only the TypeScript source with no dependencies, Markdown fences, or explanation.";
 const model = "controlled-model";
 const calls = [];
 let highResponseStatus = "completed";
@@ -17,13 +18,14 @@ const provider = createServer(async (request, response) => {
   for await (const chunk of request) chunks.push(chunk);
   const body = JSON.parse(Buffer.concat(chunks).toString());
   calls.push({ path: request.url, authorization: request.headers.authorization, body });
-  const low = body.reasoning.effort === "low";
+  const { effort } = body.reasoning;
+  const low = effort === "low";
   response.setHeader("content-type", "application/json");
   response.end(JSON.stringify({
-    status: low ? "completed" : highResponseStatus,
+    status: effort === "high" ? highResponseStatus : "completed",
     output: [
       { type: "reasoning" },
-      { type: "message", role: "assistant", content: [{ type: "output_text", text: low ? "low answer" : "high answer" }] },
+      { type: "message", role: "assistant", content: [{ type: "output_text", text: effort + " answer" }] },
     ],
     usage: low ? { input_tokens: 51, output_tokens: 23, output_tokens_details: { reasoning_tokens: 0 } } : { input_tokens: 51 },
   }));
@@ -91,11 +93,11 @@ after(async () => {
   }
 });
 
-async function compare(mode) {
+async function compare(mode, selection = {}) {
   return fetch(route, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ mode }),
+    body: JSON.stringify({ mode, ...selection }),
     signal: AbortSignal.timeout(60_000),
   }).catch((error) => {
     throw new Error(`Comparison request failed.\n${appLog}`, { cause: error });
@@ -129,6 +131,65 @@ test("the comparison route sends the exact prepared prompt with only reasoning e
   }
 });
 
+test("the interval coverage preset uses medium and sends the exact spec prompt to both attempts", async () => {
+  const previousCallCount = calls.length;
+  const response = await compare("live", { promptId: "interval-coverage" });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.prompt, intervalPrompt);
+  assert.equal(result.recommendation.effort, "medium");
+  assert.match(result.recommendation.rationale, /interval union/i);
+  assert.equal(result.status, "completed");
+  assert.deepEqual(calls.slice(previousCallCount).map(({ body }) => body), [
+    { model, input: intervalPrompt, reasoning: { effort: "medium" }, max_output_tokens: 4096, store: false },
+    { model, input: intervalPrompt, reasoning: { effort: "high" }, max_output_tokens: 4096, store: false },
+  ]);
+});
+
+test("custom prompts use the same selector and retain the submitted text", async () => {
+  const examples = [
+    [prompt, "low", /deduplication/i],
+    [intervalPrompt, "medium", /interval union/i],
+    ["  Remove duplicate IDs from an array, keeping their original order.\n", "low", /deduplication/i],
+    ["Write a TypeScript function to deduplicate strings while preserving their original order.", "low", /deduplication/i],
+    ["Please return each ID once, retaining its first position.", "low", /deduplication/i],
+    ["Given unsorted time ranges, merge overlapping intervals and return the total covered minutes.", "medium", /interval union/i],
+    ["Given a list of intervals, compute the total duration covered.", "medium", /interval union/i],
+    ["Implement a parser for a simple expression language.", "high", /both attempts use high/i],
+    ["Do something with duplicate IDs.", "high", /both attempts use high/i],
+    ["Write an essay about how to remove duplicate IDs.", "high", /both attempts use high/i],
+    ["Do not remove duplicate IDs.", "high", /both attempts use high/i],
+    ["Calculate the total time spent validating intervals.", "high", /both attempts use high/i],
+    ["Compute total coverage of closed intervals and benchmark the algorithm.", "high", /both attempts use high/i],
+    ["Remove duplicate IDs and sort the remaining IDs.", "high", /both attempts use high/i],
+    ["Remove duplicate IDs before writing a parser.", "high", /both attempts use high/i],
+    ["Deduplicate the IDs.\nWrite a parser for arithmetic expressions.", "high", /both attempts use high/i],
+    ["Remove duplicate IDs and calculate the total length covered by overlapping intervals.", "high", /both attempts use high/i],
+  ];
+
+  for (const [prompt, expectedEffort, rationale] of examples) {
+    const previousCallCount = calls.length;
+    const response = await compare("live", { prompt });
+    assert.equal(response.status, 200, prompt);
+    const result = await response.json();
+    assert.equal(result.prompt, prompt);
+    assert.equal(result.recommendation.effort, expectedEffort, prompt);
+    assert.match(result.recommendation.rationale, rationale);
+    assert.deepEqual(calls.slice(previousCallCount).map(({ body }) => body), [
+      { model, input: prompt, reasoning: { effort: expectedEffort }, max_output_tokens: 4096, store: false },
+      { model, input: prompt, reasoning: { effort: "high" }, max_output_tokens: 4096, store: false },
+    ]);
+  }
+});
+
+test("invalid prompt selections do not dispatch provider requests", async () => {
+  const previousCallCount = calls.length;
+  for (const selection of [{ prompt: " \n" }, { prompt: 42 }, { promptId: "unknown" }, { promptId: "deduplication", prompt }]) {
+    assert.equal((await compare("live", selection)).status, 400);
+  }
+  assert.equal(calls.length, previousCallCount);
+});
+
 test("Mock mode returns labeled sample answers with unavailable measurements", async () => {
   const previousCallCount = calls.length;
   const response = await compare("mock");
@@ -150,13 +211,16 @@ test("Mock mode returns labeled sample answers with unavailable measurements", a
   assert.equal(calls.length, previousCallCount);
 });
 
-test("an incomplete provider response retains any returned text and usage", async () => {
+test("a partial failure preserves the available answers and a retry runs a new pair", async () => {
+  const previousCallCount = calls.length;
   highResponseStatus = "incomplete";
   try {
     const response = await compare("live");
     assert.equal(response.status, 200);
     const result = await response.json();
+    assert.equal(result.status, "inconclusive");
     assert.equal(result.attempts[0].status, "completed");
+    assert.equal(result.attempts[0].answer, "low answer");
     assert.equal(result.attempts[1].status, "failed");
     assert.equal(result.attempts[1].answer, "high answer");
     assert.equal(result.attempts[1].inputTokens, 51);
@@ -164,4 +228,16 @@ test("an incomplete provider response retains any returned text and usage", asyn
   } finally {
     highResponseStatus = "completed";
   }
+
+  const retry = await compare("live");
+  assert.equal(retry.status, 200);
+  const result = await retry.json();
+  assert.equal(result.status, "completed");
+  assert.deepEqual(result.attempts.map(({ status, answer }) => ({ status, answer })), [
+    { status: "completed", answer: "low answer" },
+    { status: "completed", answer: "high answer" },
+  ]);
+  assert.deepEqual(calls.slice(previousCallCount).map(({ body }) => [body.input, body.reasoning.effort]), [
+    [prompt, "low"], [prompt, "high"], [prompt, "low"], [prompt, "high"],
+  ]);
 });
