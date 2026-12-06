@@ -3,16 +3,19 @@
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
 import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { runComparison, DEDUP_PROMPT } from "@/lib/comparison";
+  runComparison,
+  DEDUP_PROMPT,
+  DEDUP_CRITERIA,
+  INTERVAL_PROMPT,
+  INTERVAL_CRITERIA,
+} from "@/lib/comparison";
 import type { AttemptResult, ComparisonResult, Effort } from "@/lib/types";
 
-// ── helpers ──────────────────────────────────────────────────────────────────
+// ── helpers ───────────────────────────────────────────────────────────────────
 
 function effortColor(effort: Effort) {
   if (effort === "low") return "bg-emerald-100 text-emerald-800 border-emerald-200";
@@ -102,9 +105,7 @@ function HistoricalBenchmark() {
         <div className="grid grid-cols-2 gap-4">
           <div className="rounded-lg border bg-zinc-50 p-4 space-y-1">
             <div className="flex items-center gap-2 mb-2">
-              <span
-                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold uppercase ${effortColor("low")}`}
-              >
+              <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold uppercase ${effortColor("low")}`}>
                 low
               </span>
             </div>
@@ -114,16 +115,12 @@ function HistoricalBenchmark() {
             </div>
             <div className="flex justify-between text-sm">
               <span className="text-zinc-500">Modeled energy / query</span>
-              <span className="font-mono font-semibold text-zinc-800">
-                5.01 Wh
-              </span>
+              <span className="font-mono font-semibold text-zinc-800">5.01 Wh</span>
             </div>
           </div>
           <div className="rounded-lg border bg-zinc-50 p-4 space-y-1">
             <div className="flex items-center gap-2 mb-2">
-              <span
-                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold uppercase ${effortColor("high")}`}
-              >
+              <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold uppercase ${effortColor("high")}`}>
                 high
               </span>
             </div>
@@ -133,9 +130,7 @@ function HistoricalBenchmark() {
             </div>
             <div className="flex justify-between text-sm">
               <span className="text-zinc-500">Modeled energy / query</span>
-              <span className="font-mono font-semibold text-zinc-800">
-                21.72 Wh
-              </span>
+              <span className="font-mono font-semibold text-zinc-800">21.72 Wh</span>
             </div>
           </div>
         </div>
@@ -144,27 +139,58 @@ function HistoricalBenchmark() {
   );
 }
 
+function CriteriaList({ criteria }: { criteria: string[] }) {
+  return (
+    <div>
+      <p className="text-xs font-semibold uppercase tracking-wide text-zinc-400 mb-2">
+        Acceptance criteria
+      </p>
+      <ul className="space-y-1">
+        {criteria.map((c) => (
+          <li key={c} className="flex items-start gap-2 text-sm text-zinc-600">
+            <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-zinc-400" />
+            {c}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 // ── page ──────────────────────────────────────────────────────────────────────
 
-const ACCEPTANCE_CRITERIA = [
-  "Return the distinct IDs in first-seen order.",
-  "Treat IDs as case-sensitive.",
-  "Leave the input array unchanged.",
-  "Return only the TypeScript source — no dependencies, Markdown fences, or explanation.",
-];
+type PromptTab = "dedup" | "interval" | "custom";
 
 export default function Home() {
+  const [tab, setTab] = useState<PromptTab>("dedup");
+  const [customText, setCustomText] = useState("");
   const [result, setResult] = useState<ComparisonResult | null>(null);
   const [running, setRunning] = useState(false);
 
+  function activePrompt(): string {
+    if (tab === "dedup") return DEDUP_PROMPT;
+    if (tab === "interval") return INTERVAL_PROMPT;
+    return customText.trim();
+  }
+
+  const canRun = tab !== "custom" || customText.trim().length > 0;
+
   async function handleRun() {
+    const prompt = activePrompt();
+    if (!prompt) return;
     setRunning(true);
+    setResult(null);
     try {
-      const r = await runComparison(DEDUP_PROMPT);
+      const r = await runComparison(prompt);
       setResult(r);
     } finally {
       setRunning(false);
     }
+  }
+
+  function handleTabChange(value: string) {
+    setTab(value as PromptTab);
+    setResult(null);
   }
 
   return (
@@ -180,33 +206,56 @@ export default function Home() {
           </p>
         </div>
 
-        {/* prompt card */}
+        {/* prompt selector */}
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-semibold uppercase tracking-wide text-zinc-500">
               Prompt
             </CardTitle>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <p className="font-mono text-sm text-zinc-800 leading-relaxed bg-zinc-50 rounded-md p-4 border">
-              {DEDUP_PROMPT}
-            </p>
+          <CardContent>
+            <Tabs value={tab} onValueChange={handleTabChange}>
+              <TabsList className="mb-4">
+                <TabsTrigger value="dedup">Deduplication</TabsTrigger>
+                <TabsTrigger value="interval">Interval Coverage</TabsTrigger>
+                <TabsTrigger value="custom">Custom</TabsTrigger>
+              </TabsList>
 
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-zinc-400 mb-2">
-                Acceptance criteria
-              </p>
-              <ul className="space-y-1">
-                {ACCEPTANCE_CRITERIA.map((c) => (
-                  <li key={c} className="flex items-start gap-2 text-sm text-zinc-600">
-                    <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-zinc-400" />
-                    {c}
-                  </li>
-                ))}
-              </ul>
-            </div>
+              <TabsContent value="dedup" className="space-y-4">
+                <p className="font-mono text-sm text-zinc-800 leading-relaxed bg-zinc-50 rounded-md p-4 border">
+                  {DEDUP_PROMPT}
+                </p>
+                <CriteriaList criteria={DEDUP_CRITERIA} />
+              </TabsContent>
 
-            <Button onClick={handleRun} disabled={running} className="w-full sm:w-auto">
+              <TabsContent value="interval" className="space-y-4">
+                <p className="font-mono text-sm text-zinc-800 leading-relaxed bg-zinc-50 rounded-md p-4 border">
+                  {INTERVAL_PROMPT}
+                </p>
+                <CriteriaList criteria={INTERVAL_CRITERIA} />
+              </TabsContent>
+
+              <TabsContent value="custom" className="space-y-4">
+                <Textarea
+                  placeholder="Paste your coding prompt here…"
+                  className="min-h-32 font-mono text-sm"
+                  value={customText}
+                  onChange={(e) => {
+                    setCustomText(e.target.value);
+                    setResult(null);
+                  }}
+                />
+                <p className="text-xs text-zinc-400">
+                  ThinkWise will choose the effort level from your prompt text.
+                </p>
+              </TabsContent>
+            </Tabs>
+
+            <Button
+              onClick={handleRun}
+              disabled={running || !canRun}
+              className="mt-4 w-full sm:w-auto"
+            >
               {running ? "Running…" : "Run comparison"}
             </Button>
           </CardContent>
@@ -214,14 +263,12 @@ export default function Home() {
 
         {result && (
           <>
-            {/* mode badge */}
             <div className="flex items-center gap-2">
               <Badge variant="outline" className="text-xs uppercase tracking-wide">
                 {result.mode} · {result.model}
               </Badge>
             </div>
 
-            {/* recommendation */}
             <Card>
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm font-semibold uppercase tracking-wide text-zinc-500">
@@ -238,7 +285,6 @@ export default function Home() {
               </CardContent>
             </Card>
 
-            {/* answer cards */}
             <div className="flex flex-col sm:flex-row gap-4">
               <AnswerCard attempt={result.low} />
               <AnswerCard attempt={result.high} />
@@ -246,7 +292,6 @@ export default function Home() {
           </>
         )}
 
-        {/* historical benchmark — always visible */}
         <HistoricalBenchmark />
       </div>
     </div>
