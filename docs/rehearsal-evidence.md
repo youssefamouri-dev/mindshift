@@ -28,4 +28,4 @@ Share the report with the frontend owner. Its `prompts` object contains all thre
 
 ## Persistence smoke test
 
-The local Next.js route smoke test uses controlled OpenAI and Supabase responses. It verifies the automatic insert, independent verdict updates, partial-run saves, and continued answer display in the API result after a save failure. Use `node --test tests/comparison.test.mjs` to repeat it. The browser walkthrough remains pending because the current integrated frontend still uses mock comparisons and local verdict state.
+The local Next.js route smoke test uses controlled OpenAI and Supabase responses. It verifies the automatic insert, independent verdict updates, partial-run saves, and continued answer display in the API result after a save failure. Use `node --test tests/comparison.test.mjs` to repeat it. The browser suite also exercises Live save feedback and verdict updates with controlled route responses. A live browser walkthrough requires working OpenAI and Supabase credentials.

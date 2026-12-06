@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ComparisonSave, LiveComparison, PreparedPromptId, VerdictUpdate } from "../comparison";
+import type { ComparisonSave, LiveComparison, PreparedPromptId, VerdictUpdate } from "../comparison-contract";
 
 function supabaseTable() {
   const url = process.env.SUPABASE_URL?.trim();

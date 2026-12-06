@@ -1,0 +1,356 @@
+[
+  {
+    "id": "dedup-01",
+    "family": "arrays",
+    "difficulty": "easy",
+    "paraphrase_group": "dedup",
+    "prompt": "Implement and export `uniqueInOrder(ids: string[]): string[]` in TypeScript. Return the distinct IDs in first-seen order and treat IDs as case-sensitive. Leave the input array unchanged. Return only the TypeScript source with no dependencies, Markdown fences, or explanation.",
+    "export": "uniqueInOrder",
+    "cases": [
+      [
+        [
+          [
+            "a",
+            "A",
+            "a",
+            "b"
+          ]
+        ],
+        [
+          "a",
+          "A",
+          "b"
+        ]
+      ],
+      [
+        [
+          []
+        ],
+        []
+      ]
+    ]
+  },
+  {
+    "id": "dedup-02",
+    "family": "arrays",
+    "difficulty": "easy",
+    "paraphrase_group": "dedup",
+    "prompt": "Export uniqueInOrder(ids: string[]): string[] in TypeScript. Keep the first occurrence of each exact string, in input order, leaving ids unchanged. Return only source.",
+    "export": "uniqueInOrder",
+    "cases": [
+      [
+        [
+          [
+            "b",
+            "B",
+            "b",
+            "a"
+          ]
+        ],
+        [
+          "b",
+          "B",
+          "a"
+        ]
+      ],
+      [
+        [
+          []
+        ],
+        []
+      ]
+    ]
+  },
+  {
+    "id": "chunk-01",
+    "family": "arrays",
+    "difficulty": "medium",
+    "paraphrase_group": "chunk",
+    "prompt": "Export chunk<T>(values: T[], size: number): T[][] in TypeScript. Chunk left to right, keeping the partial last chunk. Return [] unless size is a positive integer. Do not mutate inputs. Return only source.",
+    "export": "chunk",
+    "cases": [
+      [
+        [
+          [
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          2
+        ],
+        [
+          [
+            1,
+            2
+          ],
+          [
+            3,
+            4
+          ],
+          [
+            5
+          ]
+        ]
+      ],
+      [
+        [
+          [
+            1
+          ],
+          0
+        ],
+        []
+      ],
+      [
+        [
+          [
+            1
+          ],
+          1.5
+        ],
+        []
+      ],
+      [
+        [
+          [],
+          2
+        ],
+        []
+      ]
+    ]
+  },
+  {
+    "id": "interval-01",
+    "family": "intervals",
+    "difficulty": "medium",
+    "paraphrase_group": "merge",
+    "prompt": "Export mergeIntervals(intervals: [number,number][]): [number,number][] in TypeScript. Sort by start, merge overlapping or touching closed intervals, and leave input unchanged. Return only source.",
+    "export": "mergeIntervals",
+    "cases": [
+      [
+        [
+          [
+            [
+              5,
+              7
+            ],
+            [
+              1,
+              3
+            ],
+            [
+              3,
+              6
+            ],
+            [
+              10,
+              10
+            ]
+          ]
+        ],
+        [
+          [
+            1,
+            7
+          ],
+          [
+            10,
+            10
+          ]
+        ]
+      ],
+      [
+        [
+          []
+        ],
+        []
+      ],
+      [
+        [
+          [
+            [
+              1,
+              10
+            ],
+            [
+              2,
+              3
+            ]
+          ]
+        ],
+        [
+          [
+            1,
+            10
+          ]
+        ]
+      ]
+    ]
+  },
+  {
+    "id": "interval-02",
+    "family": "intervals",
+    "difficulty": "medium",
+    "paraphrase_group": "merge",
+    "prompt": "Export mergeIntervals(intervals: [number,number][]): [number,number][] in TypeScript. Return the union of closed intervals as ordered disjoint intervals, joining intervals with a common endpoint. Preserve the original array and tuples. Return only source.",
+    "export": "mergeIntervals",
+    "cases": [
+      [
+        [
+          [
+            [
+              8,
+              9
+            ],
+            [
+              1,
+              2
+            ],
+            [
+              2,
+              8
+            ]
+          ]
+        ],
+        [
+          [
+            1,
+            9
+          ]
+        ]
+      ],
+      [
+        [
+          [
+            [
+              2,
+              3
+            ],
+            [
+              0,
+              1
+            ]
+          ]
+        ],
+        [
+          [
+            0,
+            1
+          ],
+          [
+            2,
+            3
+          ]
+        ]
+      ]
+    ]
+  },
+  {
+    "id": "text-01",
+    "family": "strings",
+    "difficulty": "easy",
+    "paraphrase_group": "runs",
+    "prompt": "Export longestRun(text: string): number in TypeScript. Return the longest consecutive run of an identical Unicode code point. Empty text returns 0. Return only source.",
+    "export": "longestRun",
+    "cases": [
+      [
+        [
+          "\ud83d\ude00\ud83d\ude00x"
+        ],
+        2
+      ],
+      [
+        [
+          ""
+        ],
+        0
+      ],
+      [
+        [
+          "aabccc"
+        ],
+        3
+      ]
+    ]
+  },
+  {
+    "id": "graph-01",
+    "family": "graphs",
+    "difficulty": "hard",
+    "paraphrase_group": "topological",
+    "prompt": "Export topologicalOrder(nodes: string[], edges: [string,string][]): string[] | null in TypeScript. Edges go prerequisite to dependent. Return the lexicographically smallest valid order, or null on a cycle. Nodes are unique and edges reference known nodes. Preserve inputs. Return only source.",
+    "export": "topologicalOrder",
+    "cases": [
+      [
+        [
+          [
+            "c",
+            "b",
+            "a"
+          ],
+          [
+            [
+              "a",
+              "c"
+            ]
+          ]
+        ],
+        [
+          "a",
+          "b",
+          "c"
+        ]
+      ],
+      [
+        [
+          [
+            "a",
+            "b"
+          ],
+          [
+            [
+              "a",
+              "b"
+            ],
+            [
+              "b",
+              "a"
+            ]
+          ]
+        ],
+        null
+      ],
+      [
+        [
+          [
+            "b",
+            "a"
+          ],
+          [
+            [
+              "a",
+              "b"
+            ],
+            [
+              "a",
+              "b"
+            ]
+          ]
+        ],
+        [
+          "a",
+          "b"
+        ]
+      ],
+      [
+        [
+          [],
+          []
+        ],
+        []
+      ]
+    ]
+  }
+]

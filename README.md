@@ -1,61 +1,138 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# ThinkWise
 
-## Getting Started
+A local web app that reads a coding prompt, recommends a reasoning effort level, and compares the recommended effort with fixed high using one AI model. It shows both answers, the recommendation rationale, elapsed time, token usage, and quality verdicts.
 
-First, run the development server:
+## Overview
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+ThinkWise helps teams understand when lower reasoning effort produces acceptable answers. It isolates the effect of reasoning effort by holding the model and prompt fixed and varying only the effort setting.
+
+### Modes
+
+| Mode | Description |
+|------|-------------|
+| **Mock** | Illustrative answers with unavailable timing and token counts. No API key required. |
+| **Replay** | A measured rehearsal pair when available. Otherwise, the app displays a labeled Mock pair. |
+| **Live** | Real OpenAI Responses API calls through the comparison endpoint. Requires a valid API key. |
+
+## Prerequisites
+
+- Node.js 20.19+
+- npm
+- OpenAI API key (Live mode only)
+
+## Setup
+
+1. **Clone the repository**
+
+   ```bash
+   git clone https://github.com/youssefamouri-dev/mindshift.git
+   cd mindshift
+   ```
+
+2. **Install dependencies**
+
+   ```bash
+   npm install
+   ```
+
+3. **Configure environment variables**
+
+   Create a `.env.local` file at the project root:
+
+   ```env
+   OPENAI_API_KEY=sk-...
+   OPENAI_MODEL=gpt-6.2-sol
+   SUPABASE_URL=https://your-project-ref.supabase.co
+   SUPABASE_SECRET_KEY=sb_secret_...
+   ```
+
+   To enable Live saves, apply [the comparison runs migration](supabase/migrations/20261206000000_create_comparison_runs.sql) to the Supabase project. Keep the server secret in `.env.local`. Mock and Replay modes require no credentials.
+
+4. **Start the development server**
+
+   ```bash
+   npm run dev
+   ```
+
+5. **Open the app**
+
+   Visit [http://localhost:3000](http://localhost:3000)
+
+## Usage
+
+### Prepared prompts
+
+Select **Deduplication** or **Interval Coverage** from the tab bar. Each tab shows the exact prompt and its acceptance criteria. Use **Run comparison** for a Mock pair, **Run live** to call OpenAI, or **Load replay** to view a measured rehearsal pair when available.
+
+### Custom prompt
+
+Select the **Custom** tab, paste any coding prompt, and click **Run comparison**. ThinkWise will choose the effort level automatically:
+
+- Recognized deduplication task → **low**
+- Recognized interval union task → **medium**
+- Ambiguous or unfamiliar task → **high** (conservative fallback)
+
+### Recording verdicts
+
+After a comparison runs, use the **Pass** / **Fail** buttons on each answer card to record your quality verdict. Verdicts reset when you start a new comparison.
+
+### Historical benchmark
+
+The bottom of the page always shows the GPT-5 (`gpt-5-2025-08-07`) GPQA Diamond benchmark from 18 November 2026 (Azure DGX H200/H100, 1,000 generated tokens) for reference:
+
+| Effort | Accuracy | Modeled energy / query |
+|--------|----------|------------------------|
+| Low    | 81%      | 5.01 Wh                |
+| High   | 85%      | 21.72 Wh               |
+
+These figures are from the official environmental dataset and are **not live measurements**.
+
+## Project structure
+
+```
+app/
+  page.tsx          # Single comparison screen (all UI)
+  layout.tsx        # Root layout
+  globals.css       # Tailwind + shadcn theme
+components/ui/      # shadcn/ui components (badge, button, card, tabs, textarea)
+lib/
+  types.ts          # Shared TypeScript types
+  comparison.ts     # Mock comparisons and browser API calls
+  utils.ts          # cn() utility
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Comparison API
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Send a JSON request to `POST /api/comparison`:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Body | Comparison |
+|------|------------|
+| `{"mode":"mock"}` | Labeled deduplication sample |
+| `{"mode":"replay","promptId":"interval-coverage"}` | Measured pair or labeled Mock fallback |
+| `{"mode":"live","promptId":"deduplication"}` | Live deduplication pair |
+| `{"mode":"live","promptId":"interval-coverage"}` | Live interval coverage pair |
+| `{"mode":"live","prompt":"Your coding prompt"}` | Live custom pair |
 
-## Learn More
+Live requests run sequentially with the same model, prompt text, and 4,096-token output budget. The recommended attempt comes first, followed by fixed high. Missing measurements are `null`. Output tokens include reasoning tokens when the provider reports them. Each verdict starts as `pending`.
 
-To learn more about Next.js, take a look at the following resources:
+Live runs save automatically when Supabase is configured. To update a saved verdict, send `PATCH /api/comparison` with the `runId`, `attempt` (`recommended` or `baseline`), and `verdict` (`pass` or `fail`). The route contract is defined in `lib/comparison-contract.ts`.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Run `npm run test:node` to verify the routes with controlled providers. Run `npm run check:openai` to check live access, and see the [rehearsal handoff](docs/rehearsal-evidence.md) for fixture review and measured captures.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Dependencies
 
-## Deploy on Vercel
+| Package | Version | Purpose |
+|---------|---------|---------|
+| next | 16.5.0 | App framework |
+| react | 19.3.1 | UI library |
+| tailwindcss | 4.3.3 | Styling |
+| shadcn/ui | — | Component library (badge, button, card, tabs, textarea) |
+| typescript | ^5 | Type safety |
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## External data disclosure
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+The historical benchmark figures (GPT-5 GPQA Diamond accuracy and modeled energy per query) are sourced from the official GPT-5 environmental dataset (`gpt-5-2025-08-07`), cohort 18 November 2026, Azure DGX H200/H100 infrastructure, 1,000 generated output tokens. These are modeled mean estimates, not measured live values.
 
-## ThinkWise comparison API
+## Licence
 
-Send `POST /api/comparison` with a `mode` and a `promptId` of `deduplication` or `interval-coverage`. Omit `promptId` to use deduplication. The frontend can import the request and result types from `lib/comparison.ts`.
-
-Use `{"mode":"replay","promptId":"interval-coverage"}` to load a local rehearsal capture. If a complete capture is unavailable, the response has `mode: "mock"` and illustrative answers with `null` latency and usage. Requesting `mode: "mock"` returns the illustrative pair directly. Both modes work offline and are excluded from Supabase evaluation data.
-
-Add reviewed rehearsal pairs to [the local capture file](lib/server/prepared-replay.json), keyed by prepared prompt ID. Preserve the exact prompt, original model, original ISO capture time as `capturedAt`, recommendation, and both completed attempts with their measured latency and pass or fail verdicts. Use `null` for token counts the provider omitted. The [test fixture](tests/fixtures/prepared-replay.json) shows the format using synthetic data.
-
-For `{"mode":"live"}`, set the server-only `OPENAI_API_KEY` in `.env.local`. `OPENAI_MODEL` can override `gpt-6.2-sol`. The route sends the selected prompt twice, sequentially, with a 4,096-token output budget per attempt. The recommendation is the first attempt and fixed high is the second. Missing measurements appear as `null`. Output token counts include reasoning tokens when OpenAI reports them. Each attempt starts with a `pending` verdict.
-
-### Save Live comparisons in Supabase
-
-Apply the [comparison runs migration](supabase/migrations/20261206000000_create_comparison_runs.sql) in the team's Supabase Free project's SQL Editor. With the Data API enabled, add the project URL and server secret key to `.env.local`.
-
-```dotenv
-SUPABASE_URL=https://your-project-ref.supabase.co
-SUPABASE_SECRET_KEY=sb_secret_...
-```
-
-Every Live comparison, including a partial result, attempts a save. The response includes `runId` and `saveError`. On success, `saveError` is `null`. If Supabase does not confirm the save, `runId` is `null` and `saveError` contains a message to show alongside the answers.
-
-To record a verdict, send `PATCH /api/comparison` with JSON such as `{"runId":"<saved run UUID>","attempt":"recommended","verdict":"pass"}`. The endpoint accepts `recommended` or `baseline` and `pass` or `fail`. It returns the saved change on success. Use the returned error message if the update fails, and keep the previous verdict visible.
-
-Run `npm test` to verify the route against controlled OpenAI and Supabase responses. Run `npm run check:openai` with the team key for a five-minute check of low, medium, and high access against OpenAI.
+MIT

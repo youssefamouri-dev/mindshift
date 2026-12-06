@@ -1,4 +1,4 @@
-import type { ComparisonResult, LiveComparison, PreparedPromptId } from "@/lib/comparison";
+import type { ComparisonResult, LiveComparison, PreparedPromptId } from "@/lib/comparison-contract";
 import { mockComparisons, preparedPrompts, recommendEffort } from "@/lib/prepared-comparison.mjs";
 import { readOpenAIConfig, runAttempt } from "@/lib/server/openai-attempt.mjs";
 import { saveComparison, saveVerdict } from "@/lib/server/comparison-runs";
