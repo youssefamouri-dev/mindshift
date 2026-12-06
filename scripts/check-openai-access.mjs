@@ -1,13 +1,28 @@
-import { defaultComparisonModel } from "../lib/prepared-comparison.ts";
+import { existsSync } from "node:fs";
+import { loadEnvFile } from "node:process";
+import { readOpenAIConfig } from "../lib/server/openai-attempt.mjs";
 
-const apiKey = process.env.OPENAI_API_KEY?.trim();
+for (const path of [".env.local", ".env"]) {
+  if (existsSync(path)) loadEnvFile(path);
+}
+
+const { apiKey, model, endpoint } = readOpenAIConfig();
 if (!apiKey) {
   console.error("OpenAI access check skipped: OPENAI_API_KEY is unavailable.");
   process.exit(1);
 }
 
-const model = process.env.OPENAI_MODEL?.trim() || defaultComparisonModel;
 const deadline = performance.now() + 5 * 60_000;
+const quotaErrors = new Set([
+  "insufficient_quota",
+  "credit_balance_exhausted",
+  "billing_hard_limit_reached",
+  "usage_limit_exceeded",
+  "organization_spend_limit_exceeded",
+  "project_spend_limit_exceeded",
+  "api_key_spend_limit_exceeded",
+  "organization_usage_limit_exceeded",
+]);
 
 console.log(`Checking ${model} on OpenAI Responses.`);
 for (const effort of ["low", "medium", "high"]) {
@@ -19,7 +34,7 @@ for (const effort of ["low", "medium", "high"]) {
   }
 
   try {
-    const response = await fetch("https://api.openai.com/v1/responses", {
+    const response = await fetch(endpoint, {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -33,9 +48,19 @@ for (const effort of ["low", "medium", "high"]) {
     });
 
     if (!response.ok) {
-      await response.body?.cancel();
-      console.error(`${effort}: HTTP ${response.status}.`);
+      const payload = await response.json().catch(() => null);
+      const code = [payload?.error?.code, payload?.error?.type].find(
+        (value) => typeof value === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(value),
+      );
+      const detail = code ? ` (${code})` : "";
+      console.error(`${effort}: HTTP ${response.status}${detail}.`);
       process.exitCode = 1;
+      if (response.status === 429 && (
+        quotaErrors.has(code) || payload?.error?.type === "insufficient_quota"
+      )) {
+        console.error("Check API billing and usage limits for the key's project or organization before retrying.");
+        break;
+      }
       continue;
     }
 

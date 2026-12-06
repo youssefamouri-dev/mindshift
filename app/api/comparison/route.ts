@@ -1,85 +1,11 @@
-import type { ComparisonAttempt, ComparisonResult, LiveComparison, PreparedPromptId, ReasoningEffort } from "@/lib/comparison";
-import { defaultComparisonModel, mockComparisons, preparedPrompts, recommendEffort } from "@/lib/prepared-comparison";
+import type { ComparisonResult, LiveComparison, PreparedPromptId } from "@/lib/comparison";
+import { mockComparisons, preparedPrompts, recommendEffort } from "@/lib/prepared-comparison.mjs";
+import { readOpenAIConfig, runAttempt } from "@/lib/server/openai-attempt.mjs";
 import { saveComparison, saveVerdict } from "@/lib/server/comparison-runs";
 import { readPreparedReplay } from "@/lib/server/prepared-replay.mjs";
 import captures from "@/lib/server/prepared-replay.json";
 
 const preparedCaptures: Partial<Record<PreparedPromptId, unknown>> = captures;
-
-interface OpenAIResponse {
-  status?: string;
-  output?: {
-    type: string;
-    role?: string;
-    content?: { type: string; text?: string }[];
-  }[];
-  usage?: {
-    input_tokens?: number;
-    output_tokens?: number;
-    output_tokens_details?: { reasoning_tokens?: number };
-  };
-}
-
-async function runAttempt(
-  apiKey: string,
-  endpoint: string,
-  model: string,
-  prompt: string,
-  effort: ReasoningEffort,
-): Promise<ComparisonAttempt> {
-  const started = performance.now();
-  let usage: OpenAIResponse["usage"];
-
-  const metrics = () => ({
-    effort,
-    elapsedMs: Math.round(performance.now() - started),
-    inputTokens: usage?.input_tokens ?? null,
-    outputTokens: usage?.output_tokens ?? null,
-    reasoningTokens: usage?.output_tokens_details?.reasoning_tokens ?? null,
-    verdict: "pending" as const,
-  });
-
-  function failed(error: string, answer: string | null = null): ComparisonAttempt {
-    return { ...metrics(), status: "failed", answer, error };
-  }
-
-  try {
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model,
-        input: prompt,
-        reasoning: { effort },
-        max_output_tokens: 4096,
-        store: false,
-      }),
-      signal: AbortSignal.timeout(120_000),
-    });
-
-    if (!response.ok) return failed(`OpenAI returned HTTP ${response.status}.`);
-
-    const result = await response.json() as OpenAIResponse;
-    usage = result.usage;
-
-    const answer = result.output
-      ?.filter((item) => item.type === "message" && item.role === "assistant")
-      .flatMap((item) => item.content ?? [])
-      .filter((part) => part.type === "output_text")
-      .map((part) => part.text ?? "")
-      .join("");
-
-    if (result.status !== "completed") {
-      return failed("OpenAI did not complete the answer.", answer?.trim() ? answer : null);
-    }
-    if (!answer?.trim()) return failed("OpenAI returned no answer text.");
-
-    return { ...metrics(), status: "completed", answer, error: null };
-  } catch (error) {
-    const timedOut = error instanceof Error && error.name === "TimeoutError";
-    return failed(timedOut ? "The OpenAI request timed out." : "The OpenAI response could not be read.");
-  }
-}
 
 export async function POST(request: Request) {
   const input: unknown = await request.json().catch(() => null);
@@ -111,12 +37,9 @@ export async function POST(request: Request) {
     return Response.json(replay ?? mock);
   }
 
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
+  const { apiKey, model, endpoint } = readOpenAIConfig();
   if (!apiKey) return Response.json({ error: "OpenAI credentials are unavailable." }, { status: 503 });
 
-  const model = process.env.OPENAI_MODEL?.trim() || defaultComparisonModel;
-  const baseUrl = process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1";
-  const endpoint = `${baseUrl.replace(/\/$/, "")}/responses`;
   const createdAt = new Date().toISOString();
   const prompt = customPrompt ?? preparedPrompt;
   const recommendation = recommendEffort(prompt);
