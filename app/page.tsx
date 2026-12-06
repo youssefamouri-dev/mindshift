@@ -313,10 +313,28 @@ export default function Home() {
 
         {result && (
           <>
-            <div className="flex items-center gap-2">
-              <Badge variant="outline" className="text-xs uppercase tracking-wide">
-                {result.mode} · {result.model}
-              </Badge>
+            <div className="flex items-center gap-3">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wide border ${
+                  result.mode === "live"
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-300"
+                    : result.mode === "replay"
+                    ? "bg-blue-50 text-blue-700 border-blue-300"
+                    : "bg-zinc-100 text-zinc-500 border-zinc-300"
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    result.mode === "live"
+                      ? "bg-emerald-500"
+                      : result.mode === "replay"
+                      ? "bg-blue-500"
+                      : "bg-zinc-400"
+                  }`}
+                />
+                {result.mode}
+              </span>
+              <span className="text-xs text-zinc-400 font-mono">{result.model}</span>
             </div>
 
             <Card>
