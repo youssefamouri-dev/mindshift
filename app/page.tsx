@@ -319,6 +319,12 @@ export default function Home() {
               </CardContent>
             </Card>
 
+            {result.low.effort === "high" && result.high.effort === "high" && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                Both attempts are running at <span className="font-semibold">high</span> effort — there is no effort difference to compare.
+              </div>
+            )}
+
             <div className="flex flex-col sm:flex-row gap-4">
               <AnswerCard attempt={result.low} verdict={lowVerdict} onVerdict={setLowVerdict} />
               <AnswerCard attempt={result.high} verdict={highVerdict} onVerdict={setHighVerdict} />
