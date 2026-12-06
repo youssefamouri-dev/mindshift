@@ -13,7 +13,7 @@ import {
   INTERVAL_PROMPT,
   INTERVAL_CRITERIA,
 } from "@/lib/comparison";
-import type { AttemptResult, ComparisonResult, Effort } from "@/lib/types";
+import type { AttemptResult, ComparisonResult, Effort, Verdict } from "@/lib/types";
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -42,7 +42,15 @@ function metric(label: string, value: number | null, unit = "") {
 
 // ── sub-components ────────────────────────────────────────────────────────────
 
-function AnswerCard({ attempt }: { attempt: AttemptResult }) {
+function AnswerCard({
+  attempt,
+  verdict,
+  onVerdict,
+}: {
+  attempt: AttemptResult;
+  verdict: Verdict;
+  onVerdict: (v: Verdict) => void;
+}) {
   return (
     <Card className="flex-1 min-w-0">
       <CardHeader className="pb-2 flex-row items-center gap-2 space-y-0">
@@ -71,13 +79,33 @@ function AnswerCard({ attempt }: { attempt: AttemptResult }) {
           {metric("Reasoning tokens", attempt.tokensReasoning)}
         </div>
 
-        <div className="flex items-center gap-2 border-t pt-3">
-          <span className="text-sm text-zinc-500">Verdict</span>
-          <span
-            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold uppercase ${verdictColor(attempt.verdict)}`}
-          >
-            {attempt.verdict}
-          </span>
+        <div className="flex flex-col gap-2 border-t pt-3">
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-zinc-500">Verdict</span>
+            <span
+              className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold uppercase ${verdictColor(verdict)}`}
+            >
+              {verdict}
+            </span>
+          </div>
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              variant={verdict === "pass" ? "default" : "outline"}
+              className={verdict === "pass" ? "bg-emerald-600 hover:bg-emerald-700 text-white" : "border-emerald-300 text-emerald-700 hover:bg-emerald-50"}
+              onClick={() => onVerdict(verdict === "pass" ? "pending" : "pass")}
+            >
+              Pass
+            </Button>
+            <Button
+              size="sm"
+              variant={verdict === "fail" ? "default" : "outline"}
+              className={verdict === "fail" ? "bg-rose-600 hover:bg-rose-700 text-white" : "border-rose-300 text-rose-700 hover:bg-rose-50"}
+              onClick={() => onVerdict(verdict === "fail" ? "pending" : "fail")}
+            >
+              Fail
+            </Button>
+          </div>
         </div>
       </CardContent>
     </Card>
@@ -166,6 +194,8 @@ export default function Home() {
   const [customText, setCustomText] = useState("");
   const [result, setResult] = useState<ComparisonResult | null>(null);
   const [running, setRunning] = useState(false);
+  const [lowVerdict, setLowVerdict] = useState<Verdict>("pending");
+  const [highVerdict, setHighVerdict] = useState<Verdict>("pending");
 
   function activePrompt(): string {
     if (tab === "dedup") return DEDUP_PROMPT;
@@ -180,6 +210,8 @@ export default function Home() {
     if (!prompt) return;
     setRunning(true);
     setResult(null);
+    setLowVerdict("pending");
+    setHighVerdict("pending");
     try {
       const r = await runComparison(prompt);
       setResult(r);
@@ -191,6 +223,8 @@ export default function Home() {
   function handleTabChange(value: string) {
     setTab(value as PromptTab);
     setResult(null);
+    setLowVerdict("pending");
+    setHighVerdict("pending");
   }
 
   return (
@@ -286,8 +320,8 @@ export default function Home() {
             </Card>
 
             <div className="flex flex-col sm:flex-row gap-4">
-              <AnswerCard attempt={result.low} />
-              <AnswerCard attempt={result.high} />
+              <AnswerCard attempt={result.low} verdict={lowVerdict} onVerdict={setLowVerdict} />
+              <AnswerCard attempt={result.high} verdict={highVerdict} onVerdict={setHighVerdict} />
             </div>
           </>
         )}
