@@ -97,6 +97,73 @@ function mockAnswer(prompt: string): string {
   return "// No mock answer available for this prompt.";
 }
 
+// ── replay fixtures ───────────────────────────────────────────────────────────
+// Sample captured rehearsal pairs. Replace with real backend data when available.
+
+const REPLAY_DEDUP: ComparisonResult = {
+  mode: "replay",
+  model: "gpt-6.2-sol",
+  prompt: DEDUP_PROMPT,
+  recommendation: "low",
+  rationale:
+    "Recognized standalone deduplication — returns distinct values in first-seen order with no interacting constraints. Low effort is sufficient.",
+  low: {
+    effort: "low",
+    answer: MOCK_DEDUP_ANSWER,
+    elapsedMs: 1183,
+    tokensIn: 87,
+    tokensOut: 112,
+    tokensReasoning: 0,
+    verdict: "pass",
+    status: "completed",
+  },
+  high: {
+    effort: "high",
+    answer: MOCK_DEDUP_ANSWER,
+    elapsedMs: 8421,
+    tokensIn: 87,
+    tokensOut: 118,
+    tokensReasoning: 1024,
+    verdict: "pass",
+    status: "completed",
+  },
+};
+
+const REPLAY_INTERVAL: ComparisonResult = {
+  mode: "replay",
+  model: "gpt-6.2-sol",
+  prompt: INTERVAL_PROMPT,
+  recommendation: "medium",
+  rationale:
+    "Recognized interval union with interacting constraints (overlapping, nested, touching, zero-length). Medium effort is appropriate.",
+  low: {
+    effort: "low",
+    answer: MOCK_INTERVAL_ANSWER,
+    elapsedMs: 2764,
+    tokensIn: 143,
+    tokensOut: 198,
+    tokensReasoning: 0,
+    verdict: "pass",
+    status: "completed",
+  },
+  high: {
+    effort: "high",
+    answer: MOCK_INTERVAL_ANSWER,
+    elapsedMs: 14882,
+    tokensIn: 143,
+    tokensOut: 211,
+    tokensReasoning: 2048,
+    verdict: "pass",
+    status: "completed",
+  },
+};
+
+export type PreparedPrompt = "dedup" | "interval";
+
+export function getReplay(prompt: PreparedPrompt): ComparisonResult {
+  return prompt === "dedup" ? REPLAY_DEDUP : REPLAY_INTERVAL;
+}
+
 // ── public API ────────────────────────────────────────────────────────────────
 
 // Swap this implementation for a real server action / fetch when the backend is ready.

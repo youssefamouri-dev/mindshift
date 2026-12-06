@@ -8,6 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
   runComparison,
+  getReplay,
   DEDUP_PROMPT,
   DEDUP_CRITERIA,
   INTERVAL_PROMPT,
@@ -234,6 +235,16 @@ export default function Home() {
     setHighVerdict("pending");
   }
 
+  function handleLoadReplay() {
+    if (tab === "custom") return;
+    const r = getReplay(tab);
+    setResult(r);
+    setLowVerdict(r.low.verdict);
+    setHighVerdict(r.high.verdict);
+  }
+
+  const hasReplay = tab !== "custom";
+
   return (
     <div className="min-h-screen bg-zinc-50 py-10 px-4">
       <div className="mx-auto max-w-4xl space-y-6">
@@ -301,13 +312,25 @@ export default function Home() {
               </TabsContent>
             </Tabs>
 
-            <Button
-              onClick={handleRun}
-              disabled={running || !canRun}
-              className="mt-4 w-full sm:w-auto"
-            >
-              {running ? "Running…" : "Run comparison"}
-            </Button>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button
+                onClick={handleRun}
+                disabled={running || !canRun}
+                className="w-full sm:w-auto"
+              >
+                {running ? "Running…" : "Run comparison"}
+              </Button>
+              {hasReplay && (
+                <Button
+                  variant="outline"
+                  onClick={handleLoadReplay}
+                  disabled={running}
+                  className="w-full sm:w-auto"
+                >
+                  Load replay
+                </Button>
+              )}
+            </div>
           </CardContent>
         </Card>
 
@@ -354,8 +377,16 @@ export default function Home() {
             </Card>
 
             {(result.low.status === "failed" || result.high.status === "failed") ? (
-              <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
-                One attempt failed — this pair is <span className="font-semibold">inconclusive</span>. Retry to start a fresh comparison.
+              <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 flex items-center justify-between gap-4">
+                <span>One attempt failed — this pair is <span className="font-semibold">inconclusive</span>. Retry to start a fresh comparison.</span>
+                {hasReplay && (
+                  <button
+                    onClick={handleLoadReplay}
+                    className="shrink-0 text-xs font-semibold text-rose-700 underline underline-offset-2 hover:text-rose-900"
+                  >
+                    Load replay
+                  </button>
+                )}
               </div>
             ) : result.low.effort === "high" && result.high.effort === "high" ? (
               <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
