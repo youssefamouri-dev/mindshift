@@ -8,6 +8,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
   runComparison,
+  saveRun,
+  getReplay,
   DEDUP_PROMPT,
   DEDUP_CRITERIA,
   INTERVAL_PROMPT,
@@ -199,8 +201,10 @@ export default function Home() {
   const [tab, setTab] = useState<PromptTab>("dedup");
   const [customText, setCustomText] = useState("");
   const [simulateFailure, setSimulateFailure] = useState(false);
+  const [simulateSaveFailure, setSimulateSaveFailure] = useState(false);
   const [result, setResult] = useState<ComparisonResult | null>(null);
   const [running, setRunning] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<"saved" | "failed" | null>(null);
   const [lowVerdict, setLowVerdict] = useState<Verdict>("pending");
   const [highVerdict, setHighVerdict] = useState<Verdict>("pending");
 
@@ -217,11 +221,16 @@ export default function Home() {
     if (!prompt) return;
     setRunning(true);
     setResult(null);
+    setSaveStatus(null);
     setLowVerdict("pending");
     setHighVerdict("pending");
     try {
       const r = await runComparison(prompt, { simulateFailure });
       setResult(r);
+      if (r.mode === "live") {
+        const { ok } = await saveRun(r, { simulateSaveFailure });
+        setSaveStatus(ok ? "saved" : "failed");
+      }
     } finally {
       setRunning(false);
     }
@@ -230,9 +239,20 @@ export default function Home() {
   function handleTabChange(value: string) {
     setTab(value as PromptTab);
     setResult(null);
+    setSaveStatus(null);
     setLowVerdict("pending");
     setHighVerdict("pending");
   }
+
+  function handleLoadReplay() {
+    if (tab === "custom") return;
+    const r = getReplay(tab);
+    setResult(r);
+    setLowVerdict(r.low.verdict);
+    setHighVerdict(r.high.verdict);
+  }
+
+  const hasReplay = tab !== "custom";
 
   return (
     <div className="min-h-screen bg-zinc-50 py-10 px-4">
@@ -298,16 +318,37 @@ export default function Home() {
                   />
                   Simulate high-effort failure (mock testing)
                 </label>
+                <label className="flex items-center gap-2 text-xs text-zinc-400 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={simulateSaveFailure}
+                    onChange={(e) => setSimulateSaveFailure(e.target.checked)}
+                    className="rounded border-zinc-300"
+                  />
+                  Simulate save failure (mock testing)
+                </label>
               </TabsContent>
             </Tabs>
 
-            <Button
-              onClick={handleRun}
-              disabled={running || !canRun}
-              className="mt-4 w-full sm:w-auto"
-            >
-              {running ? "Running…" : "Run comparison"}
-            </Button>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button
+                onClick={handleRun}
+                disabled={running || !canRun}
+                className="w-full sm:w-auto"
+              >
+                {running ? "Running…" : "Run comparison"}
+              </Button>
+              {hasReplay && (
+                <Button
+                  variant="outline"
+                  onClick={handleLoadReplay}
+                  disabled={running}
+                  className="w-full sm:w-auto"
+                >
+                  Load replay
+                </Button>
+              )}
+            </div>
           </CardContent>
         </Card>
 
@@ -337,6 +378,17 @@ export default function Home() {
               <span className="text-xs text-zinc-400 font-mono">{result.model}</span>
             </div>
 
+            {saveStatus === "saved" && (
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+                Prompt and answers saved to Supabase.
+              </div>
+            )}
+            {saveStatus === "failed" && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                <span className="font-semibold">Run not saved.</span> The comparison is shown below but was not persisted.
+              </div>
+            )}
+
             <Card>
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm font-semibold uppercase tracking-wide text-zinc-500">
@@ -354,8 +406,16 @@ export default function Home() {
             </Card>
 
             {(result.low.status === "failed" || result.high.status === "failed") ? (
-              <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
-                One attempt failed — this pair is <span className="font-semibold">inconclusive</span>. Retry to start a fresh comparison.
+              <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 flex items-center justify-between gap-4">
+                <span>One attempt failed — this pair is <span className="font-semibold">inconclusive</span>. Retry to start a fresh comparison.</span>
+                {hasReplay && (
+                  <button
+                    onClick={handleLoadReplay}
+                    className="shrink-0 text-xs font-semibold text-rose-700 underline underline-offset-2 hover:text-rose-900"
+                  >
+                    Load replay
+                  </button>
+                )}
               </div>
             ) : result.low.effort === "high" && result.high.effort === "high" ? (
               <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
