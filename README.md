@@ -31,6 +31,8 @@ ThinkWise helps teams understand when lower reasoning effort produces acceptable
 
 2. **Install dependencies**
 
+   Web app: `npm install && npm run dev`. Python notebooks and evaluation: `pip install -r requirements.txt`
+
    ```bash
    npm install
    ```
