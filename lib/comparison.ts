@@ -2,6 +2,14 @@ export type ReasoningEffort = "low" | "medium" | "high";
 export type ComparisonMode = "live" | "mock";
 
 export type PreparedPromptId = "deduplication" | "interval-coverage";
+export type ComparisonAttemptName = "recommended" | "baseline";
+export type ReviewVerdict = "pass" | "fail";
+
+export interface VerdictUpdate {
+  runId: string;
+  attempt: ComparisonAttemptName;
+  verdict: ReviewVerdict;
+}
 
 export type ComparisonRequest =
   | { mode: "mock"; promptId?: "deduplication"; prompt?: never }
@@ -19,7 +27,7 @@ interface AttemptMetrics {
   inputTokens: number | null;
   outputTokens: number | null;
   reasoningTokens: number | null;
-  verdict: "pending";
+  verdict: "pending" | ReviewVerdict;
 }
 
 export type ComparisonAttempt = AttemptMetrics & (
@@ -27,11 +35,20 @@ export type ComparisonAttempt = AttemptMetrics & (
   | { status: "failed"; answer: string | null; error: string }
 );
 
-export interface ComparisonResult {
-  mode: ComparisonMode;
+interface ComparisonDetails {
   status: "completed" | "inconclusive";
   model: string;
   prompt: string;
   recommendation: Recommendation;
   attempts: [recommended: ComparisonAttempt, baseline: ComparisonAttempt];
 }
+
+export type ComparisonSave =
+  | { runId: string; saveError: null }
+  | { runId: null; saveError: string };
+
+export type LiveComparison = ComparisonDetails & { mode: "live" };
+
+export type ComparisonResult =
+  | (ComparisonDetails & { mode: "mock" })
+  | (LiveComparison & ComparisonSave);

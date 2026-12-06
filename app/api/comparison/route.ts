@@ -1,5 +1,6 @@
-import type { ComparisonAttempt, ComparisonResult, ReasoningEffort } from "@/lib/comparison";
+import type { ComparisonAttempt, ComparisonResult, LiveComparison, ReasoningEffort } from "@/lib/comparison";
 import { defaultComparisonModel, preparedPrompts, recommendEffort, sampleComparison } from "@/lib/prepared-comparison";
+import { saveComparison, saveVerdict } from "@/lib/server/comparison-runs";
 
 interface OpenAIResponse {
   status?: string;
@@ -105,17 +106,44 @@ export async function POST(request: Request) {
   const model = process.env.OPENAI_MODEL?.trim() || defaultComparisonModel;
   const baseUrl = process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1";
   const endpoint = `${baseUrl.replace(/\/$/, "")}/responses`;
-  const prompt = customPrompt ?? preparedPrompts[promptId ?? "deduplication"];
+  const createdAt = new Date().toISOString();
+  const preparedId = promptId ?? "deduplication";
+  const prompt = customPrompt ?? preparedPrompts[preparedId];
   const recommendation = recommendEffort(prompt);
   const recommended = await runAttempt(apiKey, endpoint, model, prompt, recommendation.effort);
   const baseline = await runAttempt(apiKey, endpoint, model, prompt, "high");
 
-  return Response.json({
+  const comparison = {
     mode,
     status: recommended.status === "completed" && baseline.status === "completed" ? "completed" : "inconclusive",
     model,
     prompt,
     recommendation,
     attempts: [recommended, baseline],
-  } satisfies ComparisonResult);
+  } satisfies LiveComparison;
+  const save = await saveComparison(comparison, createdAt, customPrompt === undefined ? preparedId : null);
+  return Response.json({ ...comparison, ...save } satisfies ComparisonResult);
+}
+
+export async function PATCH(request: Request) {
+  const input: unknown = await request.json().catch(() => null);
+  if (!input || typeof input !== "object" || !("runId" in input) || !("attempt" in input) || !("verdict" in input)) {
+    return Response.json({ error: "Provide a saved run ID, an attempt, and a verdict." }, { status: 400 });
+  }
+
+  const { runId, attempt, verdict } = input;
+  if (
+    typeof runId !== "string" || !/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(runId) ||
+    (attempt !== "recommended" && attempt !== "baseline") ||
+    (verdict !== "pass" && verdict !== "fail")
+  ) {
+    return Response.json({ error: "Provide a saved run ID, recommended or baseline, and pass or fail." }, { status: 400 });
+  }
+
+  const update = { runId: runId.toLowerCase(), attempt, verdict } as const;
+  const result = await saveVerdict(update);
+  if (result === "missing") return Response.json({ error: "Saved run not found." }, { status: 404 });
+  if (result === "failed") return Response.json({ error: "Verdict not saved." }, { status: 502 });
+  if (result === "unconfirmed") return Response.json({ error: "Could not confirm the verdict update." }, { status: 502 });
+  return Response.json(update);
 }

@@ -39,6 +39,19 @@ Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/bui
 
 Send `POST /api/comparison` with JSON `{"mode":"mock"}` for the prepared low-versus-high deduplication example. The frontend can also import `sampleComparison` from `lib/prepared-comparison.ts` and the request and result types from `lib/comparison.ts`.
 
-For `{"mode":"live"}`, set the server-only `OPENAI_API_KEY` in `.env.local`. `OPENAI_MODEL` can override `gpt-6.2-sol`. The route sends the exact prepared prompt twice, sequentially, with a 4,096-token output budget per attempt. The recommendation is the first attempt and fixed high is the second. Missing measurements appear as `null`. Output token counts include reasoning tokens when OpenAI reports them. Each attempt starts with a `pending` verdict.
+For `{"mode":"live"}`, set the server-only `OPENAI_API_KEY` in `.env.local`. `OPENAI_MODEL` can override `gpt-6.2-sol`. The route sends the selected prompt twice, sequentially, with a 4,096-token output budget per attempt. The recommendation is the first attempt and fixed high is the second. Missing measurements appear as `null`. Output token counts include reasoning tokens when OpenAI reports them. Each attempt starts with a `pending` verdict.
 
-Run `npm test` to verify the route against a controlled Responses API server. Run `npm run check:openai` with the team key for a five-minute check of low, medium, and high access against OpenAI.
+### Save Live comparisons in Supabase
+
+Apply the [comparison runs migration](supabase/migrations/20261206000000_create_comparison_runs.sql) in the team's Supabase Free project's SQL Editor. With the Data API enabled, add the project URL and server secret key to `.env.local`.
+
+```dotenv
+SUPABASE_URL=https://your-project-ref.supabase.co
+SUPABASE_SECRET_KEY=sb_secret_...
+```
+
+Every Live comparison, including a partial result, attempts a save. The response includes `runId` and `saveError`. On success, `saveError` is `null`. If Supabase does not confirm the save, `runId` is `null` and `saveError` contains a message to show alongside the answers. Replay and Mock use local sample data.
+
+To record a verdict, send `PATCH /api/comparison` with JSON such as `{"runId":"<saved run UUID>","attempt":"recommended","verdict":"pass"}`. The endpoint accepts `recommended` or `baseline` and `pass` or `fail`. It returns the saved change on success. Use the returned error message if the update fails, and keep the previous verdict visible.
+
+Run `npm test` to verify the route against controlled OpenAI and Supabase responses. Run `npm run check:openai` with the team key for a five-minute check of low, medium, and high access against OpenAI.
