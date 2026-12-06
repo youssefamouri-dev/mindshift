@@ -1,9 +1,9 @@
+import { deduplicationPrompt, intervalCoveragePrompt, recommendEffort } from "./prepared-comparison";
 import type { ComparisonResult, Effort } from "./types";
 
 // ── prepared prompts ──────────────────────────────────────────────────────────
 
-export const DEDUP_PROMPT =
-  'Implement and export `uniqueInOrder(ids: string[]): string[]` in TypeScript. Return the distinct IDs in first-seen order and treat IDs as case-sensitive. Leave the input array unchanged. Return only the TypeScript source with no dependencies, Markdown fences, or explanation.';
+export const DEDUP_PROMPT = deduplicationPrompt;
 
 export const DEDUP_CRITERIA = [
   "Return the distinct IDs in first-seen order.",
@@ -12,8 +12,7 @@ export const DEDUP_CRITERIA = [
   "Return only the TypeScript source — no dependencies, Markdown fences, or explanation.",
 ];
 
-export const INTERVAL_PROMPT =
-  'Implement and export `totalCoveredMinutes(intervals: ReadonlyArray<readonly [number, number]>): number` in TypeScript. Each pair is a half-open interval [start, end) with integer endpoints and start ≤ end. Intervals may be unsorted, disjoint, overlapping, nested, duplicated, touching, or zero-length. Endpoints may be negative. Return the total number of minutes covered by the union, counting each covered minute once. Leave the input array and its pairs unchanged. Return only the TypeScript source with no dependencies, Markdown fences, or explanation.';
+export const INTERVAL_PROMPT = intervalCoveragePrompt;
 
 export const INTERVAL_CRITERIA = [
   "Each pair is a half-open interval [start, end) with integer endpoints and start ≤ end.",
@@ -30,29 +29,8 @@ export function selectEffort(prompt: string): {
   recommendation: Effort;
   rationale: string;
 } {
-  if (/uniqueInOrder|distinct.*first.seen|first.seen.*order|dedupli/i.test(prompt)) {
-    return {
-      recommendation: "low",
-      rationale:
-        "Recognized standalone deduplication — returns distinct values in first-seen order with no interacting constraints. Low effort is sufficient.",
-    };
-  }
-  if (
-    /totalCoveredMinutes|covered.*minutes|interval.*union|union.*interval|half.open|\[start.*end\)/i.test(
-      prompt
-    )
-  ) {
-    return {
-      recommendation: "medium",
-      rationale:
-        "Recognized interval union with interacting constraints (overlapping, nested, touching, zero-length). Medium effort is appropriate.",
-    };
-  }
-  return {
-    recommendation: "high",
-    rationale:
-      "Ambiguous, unfamiliar, or combined task — using high effort as a conservative fallback.",
-  };
+  const { effort, rationale } = recommendEffort(prompt);
+  return { recommendation: effort, rationale };
 }
 
 // ── mock answers ──────────────────────────────────────────────────────────────
@@ -114,7 +92,7 @@ export async function runComparison(
     recommendation,
     rationale,
     low: {
-      effort: "low",
+      effort: recommendation,
       answer,
       elapsedMs: null,
       tokensIn: null,
