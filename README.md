@@ -34,3 +34,11 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+## ThinkWise comparison API
+
+Send `POST /api/comparison` with JSON `{"mode":"mock"}` for the prepared low-versus-high deduplication example. The frontend can also import `sampleComparison` from `lib/prepared-comparison.ts` and the request and result types from `lib/comparison.ts`.
+
+For `{"mode":"live"}`, set the server-only `OPENAI_API_KEY` in `.env.local`. `OPENAI_MODEL` can override `gpt-6.2-sol`. The route sends the exact prepared prompt twice, sequentially, with a 4,096-token output budget per attempt. The recommendation is the first attempt and fixed high is the second. Missing measurements appear as `null`. Output token counts include reasoning tokens when OpenAI reports them. Each attempt starts with a `pending` verdict.
+
+Run `npm test` to verify the route against a controlled Responses API server. Run `npm run check:openai` with the team key for a five-minute check of low, medium, and high access against OpenAI.

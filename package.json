@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --test tests/*.test.mjs",
+    "check:openai": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/check-openai-access.mjs"
   },
   "dependencies": {
     "next": "16.5.0",
