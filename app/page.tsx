@@ -64,7 +64,11 @@ function AnswerCard({
         </span>
       </CardHeader>
       <CardContent className="space-y-4">
-        {attempt.answer ? (
+        {attempt.status === "failed" ? (
+          <div className="rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+            This attempt failed — no answer was returned.
+          </div>
+        ) : attempt.answer ? (
           <pre className="rounded-md bg-zinc-950 p-4 text-xs text-zinc-100 overflow-x-auto font-mono leading-relaxed whitespace-pre-wrap">
             {attempt.answer}
           </pre>
@@ -88,24 +92,26 @@ function AnswerCard({
               {verdict}
             </span>
           </div>
-          <div className="flex gap-2">
-            <Button
-              size="sm"
-              variant={verdict === "pass" ? "default" : "outline"}
-              className={verdict === "pass" ? "bg-emerald-600 hover:bg-emerald-700 text-white" : "border-emerald-300 text-emerald-700 hover:bg-emerald-50"}
-              onClick={() => onVerdict(verdict === "pass" ? "pending" : "pass")}
-            >
-              Pass
-            </Button>
-            <Button
-              size="sm"
-              variant={verdict === "fail" ? "default" : "outline"}
-              className={verdict === "fail" ? "bg-rose-600 hover:bg-rose-700 text-white" : "border-rose-300 text-rose-700 hover:bg-rose-50"}
-              onClick={() => onVerdict(verdict === "fail" ? "pending" : "fail")}
-            >
-              Fail
-            </Button>
-          </div>
+          {attempt.status !== "failed" && (
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                variant={verdict === "pass" ? "default" : "outline"}
+                className={verdict === "pass" ? "bg-emerald-600 hover:bg-emerald-700 text-white" : "border-emerald-300 text-emerald-700 hover:bg-emerald-50"}
+                onClick={() => onVerdict(verdict === "pass" ? "pending" : "pass")}
+              >
+                Pass
+              </Button>
+              <Button
+                size="sm"
+                variant={verdict === "fail" ? "default" : "outline"}
+                className={verdict === "fail" ? "bg-rose-600 hover:bg-rose-700 text-white" : "border-rose-300 text-rose-700 hover:bg-rose-50"}
+                onClick={() => onVerdict(verdict === "fail" ? "pending" : "fail")}
+              >
+                Fail
+              </Button>
+            </div>
+          )}
         </div>
       </CardContent>
     </Card>
@@ -192,6 +198,7 @@ type PromptTab = "dedup" | "interval" | "custom";
 export default function Home() {
   const [tab, setTab] = useState<PromptTab>("dedup");
   const [customText, setCustomText] = useState("");
+  const [simulateFailure, setSimulateFailure] = useState(false);
   const [result, setResult] = useState<ComparisonResult | null>(null);
   const [running, setRunning] = useState(false);
   const [lowVerdict, setLowVerdict] = useState<Verdict>("pending");
@@ -213,7 +220,7 @@ export default function Home() {
     setLowVerdict("pending");
     setHighVerdict("pending");
     try {
-      const r = await runComparison(prompt);
+      const r = await runComparison(prompt, { simulateFailure });
       setResult(r);
     } finally {
       setRunning(false);
@@ -282,6 +289,15 @@ export default function Home() {
                 <p className="text-xs text-zinc-400">
                   ThinkWise will choose the effort level from your prompt text.
                 </p>
+                <label className="flex items-center gap-2 text-xs text-zinc-400 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={simulateFailure}
+                    onChange={(e) => setSimulateFailure(e.target.checked)}
+                    className="rounded border-zinc-300"
+                  />
+                  Simulate high-effort failure (mock testing)
+                </label>
               </TabsContent>
             </Tabs>
 
@@ -319,11 +335,15 @@ export default function Home() {
               </CardContent>
             </Card>
 
-            {result.low.effort === "high" && result.high.effort === "high" && (
+            {(result.low.status === "failed" || result.high.status === "failed") ? (
+              <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+                One attempt failed — this pair is <span className="font-semibold">inconclusive</span>. Retry to start a fresh comparison.
+              </div>
+            ) : result.low.effort === "high" && result.high.effort === "high" ? (
               <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
                 Both attempts are running at <span className="font-semibold">high</span> effort — there is no effort difference to compare.
               </div>
-            )}
+            ) : null}
 
             <div className="flex flex-col sm:flex-row gap-4">
               <AnswerCard attempt={result.low} verdict={lowVerdict} onVerdict={setLowVerdict} />

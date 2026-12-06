@@ -101,7 +101,8 @@ function mockAnswer(prompt: string): string {
 
 // Swap this implementation for a real server action / fetch when the backend is ready.
 export async function runComparison(
-  promptText: string
+  promptText: string,
+  { simulateFailure = false }: { simulateFailure?: boolean } = {}
 ): Promise<ComparisonResult> {
   const { recommendation, rationale } = selectEffort(promptText);
   const answer = mockAnswer(promptText);
@@ -124,13 +125,13 @@ export async function runComparison(
     },
     high: {
       effort: "high",
-      answer,
+      answer: simulateFailure ? null : answer,
       elapsedMs: null,
       tokensIn: null,
       tokensOut: null,
       tokensReasoning: null,
       verdict: "pending",
-      status: "completed",
+      status: simulateFailure ? "failed" : "completed",
     },
   };
 }
