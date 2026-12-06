@@ -1,252 +1,198 @@
 "use client";
 
-import { useState } from "react";
-import { Badge } from "@/components/ui/badge";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  DEDUP_CRITERIA,
+  DEDUP_PROMPT,
+  INTERVAL_CRITERIA,
+  INTERVAL_PROMPT,
   requestComparison,
   runMockComparison,
   updateVerdict,
-  DEDUP_PROMPT,
-  DEDUP_CRITERIA,
-  INTERVAL_PROMPT,
-  INTERVAL_CRITERIA,
 } from "@/lib/comparison";
-import type { AttemptResult, ComparisonResult, Effort, Verdict } from "@/lib/types";
+import type { AttemptResult, ComparisonResult, Mode, Verdict } from "@/lib/types";
+import styles from "./comparison.module.css";
 
-// ── helpers ───────────────────────────────────────────────────────────────────
+const preparedPrompts = [
+  { tab: "dedup", label: "Deduplication", prompt: DEDUP_PROMPT, criteria: DEDUP_CRITERIA },
+  { tab: "interval", label: "Interval Coverage", prompt: INTERVAL_PROMPT, criteria: INTERVAL_CRITERIA },
+] as const;
 
-function effortColor(effort: Effort) {
-  if (effort === "low") return "bg-emerald-100 text-emerald-800 border-emerald-200";
-  if (effort === "medium") return "bg-amber-100 text-amber-800 border-amber-200";
-  return "bg-rose-100 text-rose-800 border-rose-200";
-}
+type PromptTab = (typeof preparedPrompts)[number]["tab"] | "custom";
 
-function verdictColor(verdict: AttemptResult["verdict"]) {
-  if (verdict === "pass") return "bg-emerald-100 text-emerald-800";
-  if (verdict === "fail") return "bg-rose-100 text-rose-800";
-  return "bg-zinc-100 text-zinc-600";
-}
+const runLabels: Record<Mode, string> = {
+  mock: "Run mock",
+  live: "Run live",
+  replay: "Load replay",
+};
 
-function metric(label: string, value: number | null, unit = "") {
+const loadingLabels: Record<Mode, string> = {
+  mock: "Running mock comparison…",
+  live: "Running live comparison…",
+  replay: "Loading replay…",
+};
+
+function PreparedPrompt({ prompt, criteria }: { prompt: string; criteria: string[] }) {
   return (
-    <div className="flex justify-between text-sm">
-      <span className="text-zinc-500">{label}</span>
-      <span className="font-mono text-zinc-700">
-        {value !== null ? `${value}${unit}` : "unavailable"}
-      </span>
+    <div className={styles.promptLayout}>
+      <p className={styles.promptText}>{prompt}</p>
+      <div className={styles.criteria}>
+        <h3>Acceptance criteria</h3>
+        <ul>
+          {criteria.map((criterion) => <li key={criterion}>{criterion}</li>)}
+        </ul>
+      </div>
     </div>
   );
 }
 
-// ── sub-components ────────────────────────────────────────────────────────────
-
-function AnswerCard({
+function Attempt({
+  title,
   attempt,
-  verdict,
   onVerdict,
   reviewDisabled,
+  reviewReadOnly,
   allowReset,
 }: {
+  title: string;
   attempt: AttemptResult;
-  verdict: Verdict;
-  onVerdict: (v: Verdict) => void;
+  onVerdict: (verdict: Verdict) => void;
   reviewDisabled: boolean;
+  reviewReadOnly: boolean;
   allowReset: boolean;
 }) {
+  const metrics = [
+    { label: "Elapsed time", value: attempt.elapsedMs === null ? null : `${attempt.elapsedMs} ms` },
+    { label: "Input tokens", value: attempt.tokensIn },
+    { label: "Output tokens", value: attempt.tokensOut },
+    { label: "Reasoning tokens", value: attempt.tokensReasoning },
+  ];
+  const { verdict } = attempt;
+
   return (
-    <Card className="flex-1 min-w-0">
-      <CardHeader className="pb-2 flex-row items-center gap-2 space-y-0">
-        <CardTitle className="text-sm font-semibold uppercase tracking-wide text-zinc-500">
-          Effort
-        </CardTitle>
-        <span
-          className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold uppercase ${effortColor(attempt.effort)}`}
-        >
-          {attempt.effort}
-        </span>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {attempt.status === "failed" ? (
-          <div className="rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-            {attempt.error ?? "This attempt failed."}
-          </div>
-        ) : null}
+    <section className={styles.attempt} aria-label={title}>
+      <header className={styles.attemptHeading}>
+        <h3>{title}</h3>
+        <span>{attempt.effort} effort</span>
+      </header>
+
+      <div className={styles.attemptOutput}>
+        {attempt.status === "failed" && (
+          <p className={styles.attemptError}><strong>This attempt failed.</strong> {attempt.error}</p>
+        )}
         {attempt.answer ? (
-          <pre className="rounded-md bg-zinc-950 p-4 text-xs text-zinc-100 overflow-x-auto font-mono leading-relaxed whitespace-pre-wrap">
-            {attempt.answer}
-          </pre>
-        ) : attempt.status !== "failed" ? (
-          <p className="text-sm text-zinc-400 italic">No answer.</p>
-        ) : null}
+          <pre className={styles.answer}><code>{attempt.answer}</code></pre>
+        ) : attempt.status !== "failed" && (
+          <p className={styles.answer}>No answer returned.</p>
+        )}
+      </div>
 
-        <div className="space-y-1.5 border-t pt-3">
-          {metric("Elapsed", attempt.elapsedMs, " ms")}
-          {metric("Tokens in", attempt.tokensIn)}
-          {metric("Tokens out", attempt.tokensOut)}
-          {metric("Reasoning tokens", attempt.tokensReasoning)}
-        </div>
-
-        <div className="flex flex-col gap-2 border-t pt-3">
-          <div className="flex items-center gap-2">
-            <span className="text-sm text-zinc-500">Verdict</span>
-            <span
-              className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold uppercase ${verdictColor(verdict)}`}
-            >
-              {verdict}
-            </span>
+      <dl className={styles.metrics}>
+        {metrics.map(({ label, value }) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value ?? "unavailable"}</dd>
           </div>
-          {attempt.status !== "failed" && (
-            <div className="flex gap-2">
+        ))}
+      </dl>
+
+      <div className={styles.review}>
+        <p>Verdict <span data-verdict={verdict} className={styles.verdict}>{verdict}</span></p>
+        {attempt.status === "completed" && !reviewReadOnly && (
+          <div className={styles.actions}>
+            {(["pass", "fail"] as const).map((choice) => (
               <Button
-                size="sm"
+                key={choice}
+                type="button"
+                variant="outline"
+                className={styles.reviewButton}
                 disabled={reviewDisabled}
-                variant={verdict === "pass" ? "default" : "outline"}
-                className={verdict === "pass" ? "bg-emerald-600 hover:bg-emerald-700 text-white" : "border-emerald-300 text-emerald-700 hover:bg-emerald-50"}
-                onClick={() => onVerdict(allowReset && verdict === "pass" ? "pending" : "pass")}
+                aria-pressed={verdict === choice}
+                onClick={() => onVerdict(allowReset && verdict === choice ? "pending" : choice)}
               >
-                Pass
+                {choice === "pass" ? "Pass" : "Fail"}
               </Button>
-              <Button
-                size="sm"
-                disabled={reviewDisabled}
-                variant={verdict === "fail" ? "default" : "outline"}
-                className={verdict === "fail" ? "bg-rose-600 hover:bg-rose-700 text-white" : "border-rose-300 text-rose-700 hover:bg-rose-50"}
-                onClick={() => onVerdict(allowReset && verdict === "fail" ? "pending" : "fail")}
-              >
-                Fail
-              </Button>
-            </div>
-          )}
-        </div>
-      </CardContent>
-    </Card>
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
   );
 }
 
 function HistoricalBenchmark() {
   return (
-    <Card className="border-dashed border-zinc-300">
-      <CardHeader className="pb-2">
-        <div className="flex items-center gap-2">
-          <CardTitle className="text-sm font-semibold uppercase tracking-wide text-zinc-500">
-            Historical Benchmark
-          </CardTitle>
-          <Badge variant="outline" className="text-xs text-zinc-400">
-            not a live run
-          </Badge>
-        </div>
-        <p className="text-xs text-zinc-400 mt-1">
-          GPT-5 (<code className="font-mono">gpt-5-2025-08-07</code>) · GPQA
-          Diamond · 18 Nov 2026 · Azure DGX H200/H100 · 1,000 generated tokens
-        </p>
-      </CardHeader>
-      <CardContent>
-        <div className="grid grid-cols-2 gap-4">
-          <div className="rounded-lg border bg-zinc-50 p-4 space-y-1">
-            <div className="flex items-center gap-2 mb-2">
-              <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold uppercase ${effortColor("low")}`}>
-                low
-              </span>
-            </div>
-            <div className="flex justify-between text-sm">
-              <span className="text-zinc-500">Accuracy</span>
-              <span className="font-mono font-semibold text-zinc-800">81%</span>
-            </div>
-            <div className="flex justify-between text-sm">
-              <span className="text-zinc-500">Modeled energy / query</span>
-              <span className="font-mono font-semibold text-zinc-800">5.01 Wh</span>
-            </div>
-          </div>
-          <div className="rounded-lg border bg-zinc-50 p-4 space-y-1">
-            <div className="flex items-center gap-2 mb-2">
-              <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold uppercase ${effortColor("high")}`}>
-                high
-              </span>
-            </div>
-            <div className="flex justify-between text-sm">
-              <span className="text-zinc-500">Accuracy</span>
-              <span className="font-mono font-semibold text-zinc-800">85%</span>
-            </div>
-            <div className="flex justify-between text-sm">
-              <span className="text-zinc-500">Modeled energy / query</span>
-              <span className="font-mono font-semibold text-zinc-800">21.72 Wh</span>
-            </div>
-          </div>
-        </div>
-      </CardContent>
-    </Card>
+    <section className={styles.benchmark} aria-labelledby="benchmark-title">
+      <div>
+        <h2 id="benchmark-title">Historical benchmark</h2>
+        <p className={styles.benchmarkName}>GPQA Diamond</p>
+        <p className={styles.secondary}>GPT-5 (<code>gpt-5-2025-08-07</code>) · 18 Nov 2026<br />Azure DGX H200/H100 · 1,000 generated tokens</p>
+      </div>
+      <table aria-labelledby="benchmark-title">
+        <thead>
+          <tr><th scope="col">Effort</th><th scope="col">Accuracy</th><th scope="col">Est. energy/query</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">Low</th><td>81%</td><td>5.01 Wh</td></tr>
+          <tr><th scope="row">High</th><td>85%</td><td>21.72 Wh</td></tr>
+        </tbody>
+      </table>
+    </section>
   );
 }
-
-function CriteriaList({ criteria }: { criteria: string[] }) {
-  return (
-    <div>
-      <p className="text-xs font-semibold uppercase tracking-wide text-zinc-400 mb-2">
-        Acceptance criteria
-      </p>
-      <ul className="space-y-1">
-        {criteria.map((c) => (
-          <li key={c} className="flex items-start gap-2 text-sm text-zinc-600">
-            <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-zinc-400" />
-            {c}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-// ── page ──────────────────────────────────────────────────────────────────────
-
-type PromptTab = "dedup" | "interval" | "custom";
 
 export default function Home() {
   const [tab, setTab] = useState<PromptTab>("dedup");
   const [customText, setCustomText] = useState("");
   const [simulateFailure, setSimulateFailure] = useState(false);
   const [result, setResult] = useState<ComparisonResult | null>(null);
-  const [running, setRunning] = useState(false);
+  const [runningMode, setRunningMode] = useState<Mode | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savingVerdict, setSavingVerdict] = useState(false);
+  const resultsTitle = useRef<HTMLHeadingElement>(null);
+  const focusResults = useRef(false);
 
-  function activePrompt(): string {
-    if (tab === "dedup") return DEDUP_PROMPT;
-    if (tab === "interval") return INTERVAL_PROMPT;
-    return customText.trim();
-  }
+  const prepared = preparedPrompts.find((entry) => entry.tab === tab);
+  const prompt = prepared?.prompt ?? customText.trim();
+  const busy = runningMode !== null || savingVerdict;
 
-  const canRun = tab !== "custom" || customText.trim().length > 0;
+  useEffect(() => {
+    if (result && focusResults.current) {
+      focusResults.current = false;
+      resultsTitle.current?.focus();
+    }
+  }, [result]);
 
-  async function handleRun(mode: "mock" | "live" | "replay") {
-    const prompt = activePrompt();
-    if (!prompt || (mode === "replay" && tab === "custom")) return;
-    setRunning(true);
+  async function handleRun(mode: Mode) {
+    if (busy || !prompt || (mode === "replay" && !prepared)) return;
+    setRunningMode(mode);
     setResult(null);
     setError(null);
     try {
       const promptId = tab === "interval" ? "interval-coverage" : "deduplication";
-      const comparison = mode === "mock" ? runMockComparison(prompt, { simulateFailure: tab === "custom" && simulateFailure })
-        : await requestComparison(tab === "custom" ? { mode: "live", prompt } : { mode, promptId });
+      const comparison = mode === "mock"
+        ? runMockComparison(prompt, { simulateFailure: !prepared && simulateFailure })
+        : await requestComparison(prepared ? { mode, promptId } : { mode: "live", prompt });
+      focusResults.current = true;
       setResult(comparison);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "The comparison could not run.");
     } finally {
-      setRunning(false);
+      setRunningMode(null);
     }
   }
 
-  function handleTabChange(value: string) {
-    setTab(value as PromptTab);
+  function handleTabChange(value: PromptTab) {
+    setTab(value);
     setResult(null);
     setError(null);
   }
 
   async function handleVerdict(side: "low" | "high", verdict: Verdict) {
-    if (!result || savingVerdict || result[side].verdict === verdict) return;
+    if (!result || busy || result[side].verdict === verdict) return;
     const current = result;
     if (current.mode === "live") {
       if (!current.runId || verdict === "pending") return;
@@ -264,188 +210,135 @@ export default function Home() {
     setResult((previous) => previous === current ? { ...current, [side]: { ...current[side], verdict } } : previous);
   }
 
-  const hasReplay = tab !== "custom";
-  const busy = running || savingVerdict;
-  const reviewDisabled = busy || result?.mode === "replay" || (result?.mode === "live" && !result.runId);
+  const reviewReadOnly = result?.mode === "replay" || (result?.mode === "live" && !result.runId);
+  const incomplete = result && (result.low.status === "failed" || result.high.status === "failed");
 
   return (
-    <div className="min-h-screen bg-zinc-50 py-10 px-4">
-      <div className="mx-auto max-w-4xl space-y-6">
-        {/* header */}
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
-            ThinkWise
-          </h1>
-          <p className="text-sm text-zinc-500 mt-0.5">
-            Reasoning effort comparison
-          </p>
-        </div>
+    <main className={styles.workspace}>
+      <header className={styles.pageHeading}>
+        <h1>ThinkWise</h1>
+        <p>Compare recommended reasoning effort with a fixed high baseline.</p>
+      </header>
 
-        {/* prompt selector */}
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold uppercase tracking-wide text-zinc-500">
-              Prompt
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <Tabs value={tab} onValueChange={handleTabChange}>
-              <TabsList className="mb-4">
-                <TabsTrigger value="dedup" disabled={busy}>Deduplication</TabsTrigger>
-                <TabsTrigger value="interval" disabled={busy}>Interval Coverage</TabsTrigger>
-                <TabsTrigger value="custom" disabled={busy}>Custom</TabsTrigger>
-              </TabsList>
+      <section className={styles.promptSection} aria-labelledby="prompt-title">
+        <h2 id="prompt-title">Prompt</h2>
+        <Tabs value={tab} onValueChange={handleTabChange} className={styles.tabs}>
+          <TabsList variant="line" className={styles.tabsList} aria-label="Prompt">
+            {preparedPrompts.map(({ tab: value, label }) => (
+              <TabsTrigger key={value} value={value} disabled={busy}>{label}</TabsTrigger>
+            ))}
+            <TabsTrigger value="custom" disabled={busy}>Custom</TabsTrigger>
+          </TabsList>
 
-              <TabsContent value="dedup" className="space-y-4">
-                <p className="font-mono text-sm text-zinc-800 leading-relaxed bg-zinc-50 rounded-md p-4 border">
-                  {DEDUP_PROMPT}
-                </p>
-                <CriteriaList criteria={DEDUP_CRITERIA} />
-              </TabsContent>
+          {preparedPrompts.map((entry) => (
+            <TabsContent key={entry.tab} value={entry.tab}>
+              <PreparedPrompt prompt={entry.prompt} criteria={entry.criteria} />
+            </TabsContent>
+          ))}
 
-              <TabsContent value="interval" className="space-y-4">
-                <p className="font-mono text-sm text-zinc-800 leading-relaxed bg-zinc-50 rounded-md p-4 border">
-                  {INTERVAL_PROMPT}
-                </p>
-                <CriteriaList criteria={INTERVAL_CRITERIA} />
-              </TabsContent>
+          <TabsContent value="custom" className={styles.customPanel}>
+            <label htmlFor="custom-prompt">Coding prompt</label>
+            <Textarea
+              id="custom-prompt"
+              placeholder="Paste your coding prompt here"
+              className={styles.textarea}
+              value={customText}
+              disabled={busy}
+              onChange={(event) => {
+                setCustomText(event.target.value);
+                setResult(null);
+                setError(null);
+              }}
+            />
+            <label className={styles.mockOption}>
+              <input
+                type="checkbox"
+                checked={simulateFailure}
+                disabled={busy}
+                onChange={(event) => setSimulateFailure(event.target.checked)}
+              />
+              Simulate high-effort failure in mock mode
+            </label>
+          </TabsContent>
+        </Tabs>
 
-              <TabsContent value="custom" className="space-y-4">
-                <Textarea
-                  placeholder="Paste your coding prompt here…"
-                  className="min-h-32 font-mono text-sm"
-                  value={customText}
-                  disabled={busy}
-                  onChange={(e) => {
-                    setCustomText(e.target.value);
-                    setResult(null);
-                    setError(null);
-                  }}
-                />
-                <p className="text-xs text-zinc-400">
-                  ThinkWise will choose the effort level from your prompt text.
-                </p>
-                <label className="flex items-center gap-2 text-xs text-zinc-400 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={simulateFailure}
-                    onChange={(e) => setSimulateFailure(e.target.checked)}
-                    className="rounded border-zinc-300"
-                  />
-                  Simulate high-effort failure (mock testing)
-                </label>
-              </TabsContent>
-            </Tabs>
-
-            <div className="mt-4 flex flex-wrap gap-2">
+        <div className={styles.runFooter}>
+          <div className={styles.actions}>
+            {(["mock", "live", ...(prepared ? ["replay"] as const : [])] as const).map((mode) => (
               <Button
-                onClick={() => handleRun("mock")}
-                disabled={busy || !canRun}
-                className="w-full sm:w-auto"
+                key={mode}
+                type="button"
+                variant={mode === "mock" ? "default" : "outline"}
+                className={styles.runButton}
+                onClick={() => handleRun(mode)}
+                disabled={busy || !prompt}
+                aria-describedby={mode === "live" ? "live-storage" : undefined}
               >
-                {running ? "Running…" : "Run comparison"}
+                {runLabels[mode]}
               </Button>
-              <Button variant="outline" onClick={() => handleRun("live")} disabled={busy || !canRun}>
-                Run live
-              </Button>
-              {hasReplay && (
-                <Button
-                  variant="outline"
-                  onClick={() => handleRun("replay")}
-                  disabled={busy}
-                  className="w-full sm:w-auto"
-                >
-                  Load replay
-                </Button>
-              )}
-            </div>
-            <p className="mt-2 text-xs text-zinc-500">Live prompts and answers are saved to Supabase.</p>
-          </CardContent>
-        </Card>
+            ))}
+          </div>
+          <p id="live-storage" className={styles.secondary}>Live prompts and answers are saved to Supabase.</p>
+        </div>
+      </section>
 
-        {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
-
-        {result && (
-          <>
-            <div className="flex items-center gap-3">
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wide border ${
-                  result.mode === "live"
-                    ? "bg-emerald-50 text-emerald-700 border-emerald-300"
-                    : result.mode === "replay"
-                    ? "bg-blue-50 text-blue-700 border-blue-300"
-                    : "bg-zinc-100 text-zinc-500 border-zinc-300"
-                }`}
-              >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    result.mode === "live"
-                      ? "bg-emerald-500"
-                      : result.mode === "replay"
-                      ? "bg-blue-500"
-                      : "bg-zinc-400"
-                  }`}
-                />
-                {result.mode}
-              </span>
-              <span className="text-xs text-zinc-400 font-mono">{result.model}</span>
-            </div>
-
-            {result.mode === "live" && result.runId && (
-              <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-                Prompt and answers saved to Supabase.
-              </div>
-            )}
-            {result.mode === "live" && !result.runId && (
-              <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-                <span className="font-semibold">Run not saved.</span> The comparison is shown below but was not persisted.
-              </div>
-            )}
-
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-semibold uppercase tracking-wide text-zinc-500">
-                  Recommendation
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                <span
-                  className={`inline-flex items-center rounded-full border px-3 py-1 text-sm font-bold uppercase ${effortColor(result.recommendation)}`}
-                >
-                  {result.recommendation}
-                </span>
-                <p className="text-sm text-zinc-700">{result.rationale}</p>
-              </CardContent>
-            </Card>
-
-            {(result.low.status === "failed" || result.high.status === "failed") ? (
-              <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 flex items-center justify-between gap-4">
-                <span>One attempt failed — this pair is <span className="font-semibold">inconclusive</span>. Retry to start a fresh comparison.</span>
-                {hasReplay && (
-                  <button
-                    onClick={() => handleRun("replay")}
-                    disabled={busy}
-                    className="shrink-0 text-xs font-semibold text-rose-700 underline underline-offset-2 hover:text-rose-900"
-                  >
-                    Load replay
-                  </button>
-                )}
-              </div>
-            ) : result.low.effort === "high" && result.high.effort === "high" ? (
-              <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-                Both attempts are running at <span className="font-semibold">high</span> effort — there is no effort difference to compare.
-              </div>
-            ) : null}
-
-            <div className="flex flex-col sm:flex-row gap-4">
-              <AnswerCard attempt={result.low} verdict={result.low.verdict} onVerdict={(verdict) => handleVerdict("low", verdict)} reviewDisabled={reviewDisabled} allowReset={result.mode === "mock"} />
-              <AnswerCard attempt={result.high} verdict={result.high.verdict} onVerdict={(verdict) => handleVerdict("high", verdict)} reviewDisabled={reviewDisabled} allowReset={result.mode === "mock"} />
-            </div>
-          </>
-        )}
-
-        <HistoricalBenchmark />
+      <div role="status" className={busy ? styles.status : "sr-only"}>
+        {runningMode && loadingLabels[runningMode]}
+        {savingVerdict && "Saving verdict…"}
       </div>
-    </div>
+      {error && <p role="alert" className={styles.error}>{error}</p>}
+
+      {result && (
+        <section className={styles.results} aria-labelledby="results-title">
+          <header className={styles.resultsHeader}>
+            <h2 id="results-title" tabIndex={-1} ref={resultsTitle}>Comparison results</h2>
+            <p className={styles.runMeta}><span>{result.mode}</span><code>{result.model}</code></p>
+          </header>
+
+          <div className={styles.recommendation}>
+            <h3>Recommendation <span>{result.recommendation} effort</span></h3>
+            <p>{result.rationale}</p>
+          </div>
+
+          {result.mode === "live" && (
+            <p className={result.runId ? styles.secondary : styles.warning}>
+              {result.runId ? "Prompt and answers saved to Supabase." : "Run not saved. Verdict editing is unavailable."}
+            </p>
+          )}
+
+          {incomplete ? (
+            <div className={styles.warning}>
+              <p>One or more attempts failed. The comparison is <strong>inconclusive</strong>.</p>
+              <Button type="button" variant="outline" className={styles.reviewButton} disabled={busy} onClick={() => handleRun(result.mode)}>
+                Retry comparison
+              </Button>
+            </div>
+          ) : result.low.effort === result.high.effort && (
+            <p className={styles.warning}>Both attempts used high effort. The pair measures variation at the same effort.</p>
+          )}
+
+          <div className={styles.attempts}>
+            <Attempt
+              title="ThinkWise"
+              attempt={result.low}
+              onVerdict={(verdict) => handleVerdict("low", verdict)}
+              reviewReadOnly={reviewReadOnly}
+              reviewDisabled={busy}
+              allowReset={result.mode === "mock"}
+            />
+            <Attempt
+              title="Fixed high"
+              attempt={result.high}
+              onVerdict={(verdict) => handleVerdict("high", verdict)}
+              reviewReadOnly={reviewReadOnly}
+              reviewDisabled={busy}
+              allowReset={result.mode === "mock"}
+            />
+          </div>
+        </section>
+      )}
+
+      <HistoricalBenchmark />
+    </main>
   );
 }
