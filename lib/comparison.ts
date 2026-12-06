@@ -34,6 +34,7 @@ export function selectEffort(prompt: string): {
 }
 
 // ── mock answers ──────────────────────────────────────────────────────────────
+// These strings match the implementations in lib/fixtures/ which are unit-tested.
 
 const MOCK_DEDUP_ANSWER = `export function uniqueInOrder(ids: string[]): string[] {
   const seen = new Set<string>();
@@ -50,11 +51,13 @@ const MOCK_DEDUP_ANSWER = `export function uniqueInOrder(ids: string[]): string[
 const MOCK_INTERVAL_ANSWER = `export function totalCoveredMinutes(
   intervals: ReadonlyArray<readonly [number, number]>
 ): number {
+  if (intervals.length === 0) return 0;
   const sorted = [...intervals].sort((a, b) => a[0] - b[0]);
   let total = 0;
-  let curStart = -Infinity;
-  let curEnd = -Infinity;
-  for (const [start, end] of sorted) {
+  let curStart = sorted[0][0];
+  let curEnd = sorted[0][1];
+  for (let i = 1; i < sorted.length; i++) {
+    const [start, end] = sorted[i];
     if (start > curEnd) {
       total += curEnd - curStart;
       curStart = start;
@@ -64,7 +67,7 @@ const MOCK_INTERVAL_ANSWER = `export function totalCoveredMinutes(
     }
   }
   total += curEnd - curStart;
-  return Math.max(0, total);
+  return total;
 }`;
 
 // ── mock result builder ───────────────────────────────────────────────────────
@@ -168,7 +171,7 @@ export async function runComparison(
     recommendation,
     rationale,
     low: {
-      effort: recommendation,
+      effort: recommendation === "high" ? "high" : "low",
       answer,
       elapsedMs: null,
       tokensIn: null,
